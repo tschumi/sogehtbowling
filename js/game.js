@@ -63,8 +63,15 @@ const PICK_STEPS=REDUCED?1:18;      // gezogene Kugel gleitet an ihren Platz
 const DROP_X=270;                   // hier wird sie über der Bahn losgelassen
 const DROP={lift:12,fall:12,hop1:18,hop2:12,roll:48}; // Dauer der Abschnitte (Schritte); roll: Ausrollen nach dem zweiten Hüpfer
 const DROP_HOPS=[.5,.22];           // Höhe der zwei Nachhüpfer (1 = Fallhöhe)
-const DROP_SCALE=.45,DROP_SHADOW=10,DROP_RING=14; // Grösse in der Luft, Schattenversatz, Dauer eines Aufschlagrings
-const DROP_SHAKE=1.8;               // so stark wackelt der Boden beim ersten Aufschlag, bei den Hüpfern weniger
+const DROP_SCALE=.45,DROP_SHADOW=10; // Grösse in der Luft, Schattenversatz
+/* Aufschlag (Erdbeben): Der Boden bebt, die Bahn federt kurz zusammen, Ringe laufen los, die Pins wackeln mit.
+   …_FADE: nach so vielen Schritten ist die Wirkung auf gut einen Drittel abgeklungen */
+const DROP_HIT=[1,.6,.4];           // Stärke der drei Aufschläge: Fall, erster und zweiter Hüpfer
+const DROP_SHAKE=6.5,DROP_SHAKE_FADE=9;   // so weit bebt der Boden beim ersten Aufschlag (Bahn-Einheiten)
+const DROP_SQUASH=.025,DROP_SQUASH_FADE=4;// so stark federt die Bahn zusammen (Anteil, um die Kugel herum)
+const DROP_RINGS=3,DROP_RING_GAP=5; // Ringe pro Aufschlag, Abstand zwischen ihnen (Schritte)
+const DROP_RING=24,DROP_RING_GROW=3.4; // Dauer eines Rings (Schritte), Grösse am Ende (× Kugelradius)
+const DROP_PIN_WOBBLE=.1,DROP_PIN_FADE=14; // so stark wackeln die Pins mit (Bogenmass)
 
 /* Logo auf der Bahn, wie bei echten Bahnen unter der Oberfläche (oder beim Eishockey unter dem Eis).
    Zwischen Zielpfeilen und Foul-Linie, ohne Claim, Feenstaub statisch. */
@@ -451,7 +458,7 @@ function tipPins(){
  });
 }
 
-function drawPin(p){
+function drawPin(p,i){
  const oy=p.oy||0;
  /* Schatten, solange der Pin angehoben ist */
  if(oy<-4){
@@ -466,7 +473,7 @@ function drawPin(p){
  }else{
   ctx.translate(p.x,p.y+oy);const sc=1+Math.max(0,-oy)/380;ctx.scale(sc,sc);
  }
- ctx.rotate(p.r+(p.tilt||0)+(p.wob?Math.sin(tick*.8)*p.wob*.5:0));
+ ctx.rotate(p.r+(p.tilt||0)+(p.wob?Math.sin(tick*.8)*p.wob*.5:0)+quakeTilt(i));
  ctx.scale(PZ,PZ);
  ctx.globalAlpha=(rake&&p.y<14)?Math.max(0,(p.y+10)/24):1;
  ctx.fillStyle='#f7f2e6';
@@ -508,14 +515,18 @@ function drawBall(){
  const b=lane.ball||handBall();if(b)drawBallAt(b);
 }
 /* b: {x, y, a (Drehung vorwärts), g (in der Rinne)}, optional s (Drehung seitwärts),
-   h (Höhe über der Bahn 0–1: grösser, mit Schatten) und ring ({k: Verlauf 0–1, w: Stärke}) */
+   h (Höhe über der Bahn 0–1: grösser, mit Schatten) und hits (bisherige Aufschläge [{a: Alter in Schritten, w: Stärke}]) */
 function drawBallAt(b){
  const h=b.h||0,r=BR*(1+DROP_SCALE*h);
- if(b.ring){
-  const {k,w}=b.ring,rr=BR*(1+1.3*w*k);
-  ctx.strokeStyle=`rgba(70,35,10,${.5*w*(1-k)})`;ctx.lineWidth=2;
-  ctx.beginPath();ctx.ellipse(b.x,b.y,rr,rr*.9,0,0,7);ctx.stroke();
- }
+ /* Aufschlagringe: pro Aufschlag mehrere, kurz nacheinander; anfangs dick, dann dünner und blasser */
+ (b.hits||[]).forEach(({a,w})=>{
+  for(let j=0;j<DROP_RINGS;j++){
+   const k=(a-j*DROP_RING_GAP)/DROP_RING;if(k<0||k>=1)continue;
+   const rr=BR*(1+DROP_RING_GROW*w*k);
+   ctx.strokeStyle=`rgba(70,35,10,${.6*w*(1-k)})`;ctx.lineWidth=1+4*(1-k);
+   ctx.beginPath();ctx.ellipse(b.x,b.y,rr,rr*.9,0,0,7);ctx.stroke();
+  }
+ });
  if(h>0){
   ctx.fillStyle=`rgba(0,0,0,${.35-.15*h})`;
   ctx.beginPath();ctx.ellipse(b.x+DROP_SHADOW*h,b.y+DROP_SHADOW*h,BR*(1-.15*h),BR*(1-.15*h)*.9,0,0,7);ctx.fill();
@@ -554,12 +565,22 @@ function drawAim(){
  ctx.restore();
 }
 
+/* Aufschläge der fallenden Kugel, solange sie nachwirken (für Beben und Pins) */
+let quake=[];
+/* Pins wackeln beim Aufschlag mit, jeder etwas anders (Phase nach Index) */
+function quakeTilt(i){
+ let r=0;quake.forEach(({a,w})=>{r+=DROP_PIN_WOBBLE*w*Math.exp(-a/DROP_PIN_FADE)*Math.sin(a*.9+(i||0)*1.3)});
+ return r;
+}
 function draw(){
- /* Boden wackelt kurz, wenn die Kugel aus dem Rücklauf auf die Bahn fällt (die Kugel selbst nicht) */
- const ring=ret.phase==='drop'&&dropBall(ret.t).ring,q=ring?DROP_SHAKE*ring.w*(1-ring.k)**2:0;
+ /* Boden bebt und federt, wenn die Kugel aus dem Rücklauf auf die Bahn fällt (die Kugel selbst nicht) */
+ const d=ret.phase==='drop'&&dropBall(ret.t);quake=d&&d.hits||[];
+ let q=0,z=0;quake.forEach(({a,w})=>{q+=DROP_SHAKE*w*Math.exp(-a/DROP_SHAKE_FADE);z+=DROP_SQUASH*w*Math.exp(-a/DROP_SQUASH_FADE)});
  ctx.fillStyle='#0b0e1c';ctx.fillRect(0,0,W,H);
  ctx.save();
- if(q)ctx.translate(q*.4*Math.sin(tick*1.7),q*Math.sin(tick*2.3));
+ if(q>.05)ctx.translate(q*.5*Math.sin(tick*1.7),q*Math.sin(tick*2.3));
+ /* zusammenfedern: flacher und etwas breiter, um die Kugel herum */
+ if(z>.001){ctx.translate(d.x,d.y);ctx.scale(1+.6*z,1-z);ctx.translate(-d.x,-d.y)}
  drawLane();
  drawReturn();
  drawAim();
@@ -593,11 +614,11 @@ function moveReturn(){
  else if(ret.phase==='pick'&&++ret.t>=PICK_STEPS)ret.phase='held';
  else if(ret.phase==='drop'&&dropBall(++ret.t).done)ret.phase='held';
 }
-/* Lage der fallenden Kugel nach t Schritten: {x, y, h, s, ring, done} */
+/* Lage der fallenden Kugel nach t Schritten: {x, y, h, s, hits, done} */
 function dropBall(t){
  const {lift:L,fall:F,hop1:B1,hop2:B2}=DROP,T=F+B1+B2+DROP.roll,d=DROP_X-spotX,v=2*d/T; // v: Tempo beim Loslassen
- /* Aufschlagring: jüngster Aufschlag zählt (zuerst der Fall, dann die zwei Hüpfer), später schwächer */
- const ring=t=>{for(const [i,at] of [F+B1+B2,F+B1,F].entries())if(t>=at)return t-at<DROP_RING?{k:(t-at)/DROP_RING,w:[.4,.6,1][i]}:null;return null};
+ /* bisherige Aufschläge (Fall, dann die zwei Hüpfer) mit Alter a und Stärke w */
+ const hits=t=>[F,F+B1,F+B1+B2].map((at,i)=>({a:t-at,w:DROP_HIT[i]})).filter(h=>h.a>=0);
  if(t<L){
   /* anheben und hinübertragen: aus der Ruhe heraus, beim Loslassen schon mit dem Tempo v (dreht sich in der Hand nicht) */
   const k=t/L,e=k*k*(3-2*k),x=RET_X+(DROP_X-RET_X)*e-v*L*(k*k*k-k*k);
@@ -608,7 +629,7 @@ function dropBall(t){
  const k=Math.min(1,t/T),x=DROP_X-d*(1-(1-k)**2),hop=(u,a)=>a*4*u*(1-u);
  /* Höhe: fallen, aufschlagen, zweimal nachhüpfen, dann rollen */
  const h=t<F?1-(t/F)**2:t<F+B1?hop((t-F)/B1,DROP_HOPS[0]):t<F+B1+B2?hop((t-F-B1)/B2,DROP_HOPS[1]):0;
- return {x,y:BALL_Y,h,s:(x-spotX)/BR,ring:ring(t),done:k>=1};
+ return {x,y:BALL_Y,h,s:(x-spotX)/BR,hits:hits(t),done:k>=1};
 }
 /* Kugel aus der Mulde (oder von dort, wo sie gezogen wurde) an ihren Platz auf der Bahn legen */
 function placeBall(x,from){
