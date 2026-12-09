@@ -42,8 +42,43 @@ const TUNING={
  pushWobble:14,      // Zittern des Ziels bei voller Wucht (bei wenig Wucht kaum)
  pushMin:12,         // kürzerer Zug gilt als abgebrochen
  speedMin:5,         // Tempo der Kugel bei wenig Wucht (Bahn-Einheiten pro Schritt) …
- speedMax:13         // … und bei voller Wucht. Ab 11.5 kommen „schnelle“ Sprüche, unter 6.5 „sanfte“ (rules.js)
+ speedMax:13,        // … und bei voller Wucht. Ab 11.5 kommen „schnelle“ Sprüche, unter 6.5 „sanfte“ (rules.js)
+
+ /* Zielwasser: vor dem Wurf ein Bier trinken (Harasse links neben der Bahn, siehe game.js). Jedes Bier ist eine Wette:
+    meist wird die Hand ruhiger, manchmal zittriger. Je höher der Pegel (Anzahl Bier, baut bei jedem Wurf ohne Bier ab),
+    desto schlechter die Chancen, und ab beerSafe schwankt zudem das Ziel. */
+ beerOdds:[.8,.55,.3,.1], // Chance auf eine ruhige Hand beim Pegel 0, 1, 2 und ab 3 (also beim 1., 2., 3., 4.+ Bier am Stück)
+ beerCalm:.5,        // gewonnen: Zittern mal diesen Faktor (.5 = halb so stark)
+ beerShaky:1.6,      // verloren: Zittern mal diesen Faktor
+ beerHandMin:.3,     // ruhiger als so wird die Hand nie (Faktor auf das Zittern) …
+ beerHandMax:3,      // … und zittriger als so auch nicht
+ beerRecover:.3,     // bei jedem Wurf ohne Bier geht die Hand um diesen Anteil zurück Richtung nüchtern
+ beerSafe:2,         // bis zu diesem Pegel schwankt das Ziel noch nicht (ab dem 3. Bier am Stück)
+ beerSway:12,        // Schwanken des Ziels pro Bier über beerSafe (Bahn-Einheiten auf Höhe der Pins, Pin-Abstand 40)
+ beerSwayMax:30,     // höchstens so viel Schwanken
+ beerDecay:.3        // so viel baut der Pegel bei jedem Wurf ohne Bier ab
 };
+
+/* Zittern beim Ziehen: unregelmässige Mischung zweier Schwingungen, wächst mit der Wucht p (0–1).
+   t = Zeit in Sekunden (mit zufälliger Phase), hand = Faktor vom Zielwasser (1 = nüchtern). Ergebnis in Bahn-Einheiten auf Höhe der Pins */
+function wobble(p,t,hand=1){
+ return TUNING.pushWobble*p*p*(Math.sin(t*5.3)+.6*Math.sin(t*8.9+1.7))/1.6*hand;
+}
+/* Zielwasser, Zustand s = {L: Pegel, hand: Faktor auf das Zittern}.
+   Ein Bier trinken: würfelt mit rand, ob die Hand ruhiger wird (Chance nach dem Pegel vor dem Bier). Gibt den neuen Zustand und good zurück */
+function drinkBeer(s,rand=Math.random){
+ const T=TUNING,good=rand()<T.beerOdds[Math.min(T.beerOdds.length-1,Math.floor(Math.max(0,s.L)))];
+ return {L:s.L+1,hand:Math.max(T.beerHandMin,Math.min(T.beerHandMax,s.hand*(good?T.beerCalm:T.beerShaky))),good};
+}
+/* Ein Wurf ohne Bier: Pegel sinkt, die Hand geht ein Stück zurück Richtung nüchtern */
+function soberUp(s){
+ const T=TUNING;return {L:Math.max(0,s.L-T.beerDecay),hand:1+(s.hand-1)*(1-T.beerRecover)};
+}
+/* Ausschlag des Schwankens beim Pegel L (Bahn-Einheiten auf Höhe der Pins) */
+function beerSway(L){const T=TUNING;return Math.min(T.beerSwayMax,T.beerSway*Math.max(0,(L||0)-T.beerSafe))}
+/* Schwanken zur Zeit t (Sekunden): langsames, unregelmässiges Hin und Her zwischen -1 und 1.
+   Viel langsamer als das Zittern, mit gutem Timing lässt es sich ausgleichen */
+function sway(t){return (Math.sin(t*1.6)+.5*Math.sin(t*2.7+1.3))/1.5}
 
 /* Feste Masse der Bahn */
 const W=360,H=560,MID=180;
@@ -179,5 +214,5 @@ function createLane({rand=()=>Math.random(),fx={}}={}){
  return lane;
 }
 
-return {TUNING,W,H,MID,SPOTS,HEAD_Y,BALL_START_Y,createLane};
+return {TUNING,W,H,MID,SPOTS,HEAD_Y,BALL_START_Y,createLane,wobble,drinkBeer,soberUp,beerSway,sway};
 });

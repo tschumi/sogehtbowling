@@ -87,6 +87,24 @@ const LANE_LOGO={
  dark:[160,110,58],light:[255,236,200] // Brauntöne: Helligkeit des Logos wird auf diese Skala abgebildet
 };
 
+/* Zielwasser: Harasse mit sechs Flaschen links neben der Bahn, leicht von oben gesehen. Ein Klick nimmt eine volle Flasche heraus
+   (der Kronkorken springt ab), getrunken wird zum Spieler hin, die leere kommt zurück in ihr Fach. Das nächste Bier gibt es nach
+   dem nächsten Wurf. Wie viele Bier es waren, zeigen die leeren Flaschen. Die Wirkung (ruhige Hand, Schwanken) steht in TUNING in physics.js */
+const CRATE={x:20,y:537,cols:2,rows:3,pitch:13,wall:1.4}; // Harasse: Mitte (20 = zwischen Bildrand und Bahnrand), y der Bodenmitte,
+                                    // Fächer quer und in die Tiefe, Abstand der Fächer, Wandstärke
+const CRATE_COLORS=['#e0661a','#ff8a33','#9c4510']; // Kunststoff in der Seitenfarbe: Wände, Rand, innen
+const CRATE_HIT={l:-24,t:-64,r:22,b:20};  // Trefferzone um die Harasse (ab x/y oben)
+const BEER_CAM=47*Math.PI/180;      // Blick auf Harasse und Flaschen: so weit von oben (0 = auf Augenhöhe, 90° = senkrecht)
+const BEER_PERSP=272;               // Abstand der Kamera: kleiner = stärkere Perspektive
+const BEER_STEPS=REDUCED?{rise:1,drink:1,back:1}:{rise:22,drink:45,back:22}; // herausnehmen, trinken, zurückstellen (Schritte)
+const BEER_TIP=60*Math.PI/180;      // so weit wird beim Trinken zum Spieler geneigt
+const BEER_HAND={size:1.3,up:10,z:2};// Flasche in der Hand: Grösse, Höhe über dem Rand, so weit vor der Front
+const BEER_CAP_STEPS=30;            // so lange fliegt der Kronkorken (nicht bei reduzierter Bewegung)
+const BEER_EASE=.012;               // so schnell kommt die Wirkung nach dem Trinken (Anteil pro Schritt, ≈ 1 s bis zur Hälfte)
+/* Doppelbild der Pins (nur Grafik): blendet ab Pegel from ein, voll eine Einheit darüber (also ab dem 3. Bier am Stück).
+   Versatz seitlich und nach unten (Bahn-Einheiten), Deckkraft, Tempo des langsamen Hin und Her (bei reduzierter Bewegung steht es still) */
+const BEER_GHOST={from:2,dx:11,dy:3,alpha:.5,speed:.9};
+
 const MAX_PARTICLES=400;            // Obergrenze für Funken und Feenstaub
 
 /* Bestmarke und Teilen am Spielende */
@@ -120,6 +138,13 @@ let tick=0;            // Schrittzähler (für das Wackeln der Pins)
 let frames=[],frameNo=1,ballInFrame=1,gameOver=false,finalScore=0;
 let rekordAlt=null;    // bisherige Bestmarke, wenn dieses Spiel sie übertroffen hat, sonst null
 let msgOpen=false,msgTimer=0;
+/* Zielwasser: goal = Pegel (Anzahl Bier, baut pro Wurf ohne Bier ab), hand = Faktor auf das Zittern (1 = nüchtern, siehe
+   HGPhysics.drinkBeer); L und H = aktuelle Wirkung davon (folgen goal und hand langsam),
+   slots = Fächer der Harasse ('full', 'empty' oder 'out' = gerade in der Hand), act = Flasche in Bewegung {i: Fach, t: Schritte},
+   locked = schon getrunken, erst nach dem nächsten Wurf wieder; unlock = beim nächsten READY freigeben,
+   fresh = seit dem letzten Wurf getrunken, img = vorgezeichnete Harasse */
+const beer={goal:0,L:0,hand:1,H:1,slots:[],act:null,locked:false,unlock:false,fresh:false,img:null};
+const freshCrate=()=>Object.assign(beer,{goal:0,L:0,hand:1,H:1,slots:Array(CRATE.cols*CRATE.rows).fill('full'),act:null,locked:false,unlock:false,fresh:false,img:null});
 
 /* ========== Partikel (nur Grafik) ========== */
 
@@ -212,6 +237,7 @@ function runPinsetter(){
 function newGame(){
  frames=Array.from({length:10},()=>[]);
  frameNo=1;ballInFrame=1;gameOver=false;rekordAlt=null;shareImg=null;
+ freshCrate();
  shareBtn.hidden=true;
  renderSheet();
 }
@@ -224,7 +250,45 @@ function throwBall(tx,v){
  clearMessages();
  lane.launch(tx,lastV=v,spotX);
  ret.phase='out';ret.due=false;
+ if(!beer.fresh){const s=P.soberUp({L:beer.goal,hand:beer.hand});beer.goal=s.L;beer.hand=s.hand}
+ beer.fresh=false;beer.unlock=beer.locked;
 }
+
+/* Welche volle Flasche gemeint ist (p in Bahn-Einheiten): getroffen = Punkt höchstens eine Flaschenbreite neben ihrer Achse
+   (Boden bis Kronkorken), bei mehreren die vorderste, sie verdeckt die anderen. Sonst die nächstgelegene, ein Klick daneben
+   nimmt also trotzdem eine. -1: keine mehr da */
+function pickBottle(p){
+ const x=p.x-CRATE.x,y=p.y-CRATE.y,top=BOTTLE_H*CG.sc;let best=-1,bd=1e9;
+ beer.slots.forEach((st,i)=>{
+  if(st!=='full')return;
+  const s=slotAt(i),a=bproj(s.x,.5,s.z),b=bproj(s.x,.5+top,s.z),dx=b.X-a.X,dy=b.Y-a.Y;
+  const t=clamp(((x-a.X)*dx+(y-a.Y)*dy)/(dx*dx+dy*dy),0,1),d=Math.hypot(x-a.X-t*dx,y-a.Y-t*dy);
+  const sc=d<=bottleR(10)*CG.sc*a.k?-s.r:d;  /* Treffer zählen vor allen anderen, vordere Reihe zuerst */
+  if(sc<bd){bd=sc;best=i}
+ });
+ return best;
+}
+/* Zielwasser: Klick auf die Harasse nimmt die angeklickte volle Flasche heraus (pickBottle).
+   Jedes Bier ist eine Wette (HGPhysics.drinkBeer): ruhigere oder zittrigere Hand. Die Wirkung kommt langsam (moveBeer),
+   der Spruch verrät, wie es ausgegangen ist. Schon getrunken oder Harasse leer: nur ein Spruch */
+function drink(p){
+ if(beer.act)return;
+ if(beer.locked){hint('Langsam!',say('bierleer')||'Das nächste Bier gibt es nach dem nächsten Wurf.');return}
+ const i=pickBottle(p);
+ if(i<0){hint('Harasse leer',say('harasseleer')||'Mehr Bier gibt es im nächsten Spiel.');return}
+ beer.slots[i]='out';beer.img=null;beer.act={i,t:0};beer.locked=true;
+ const r=P.drinkBeer({L:beer.goal,hand:beer.hand});
+ beer.fresh=true;beer.goal=r.L;beer.hand=r.hand;
+ if(r.good)hint('Zielwasser',say('bier')||'Prost! Die Hand wird ruhiger.');
+ else hint('Hicks!',say(P.beerSway(r.L)?'bierviel':'bierzittrig')||'Prost! Die Hand zittert.');
+}
+function moveBeer(){
+ beer.L+=(beer.goal-beer.L)*BEER_EASE;beer.H+=(beer.hand-beer.H)*BEER_EASE;
+ const a=beer.act,{rise,drink,back}=BEER_STEPS;
+ if(a&&++a.t>=rise+drink+back){beer.slots[a.i]='empty';beer.img=null;beer.act=null}
+}
+/* Schwanken des Ziels jetzt (Bahn-Einheiten auf Höhe der Pins); zu sehen am Zielpfeil */
+const swayX=()=>P.beerSway(beer.L)*P.sway(tick/60);
 
 /* Wurf auswerten, sobald alles ruhig ist: Punkte eintragen, Spruch zeigen, Pinsetter einplanen */
 function scoreThrow(){
@@ -270,10 +334,12 @@ function step(){
     (in der Mulde oder schon vom Spieler geholt) */
  if(state===SHOWING&&!reset&&!msgOpen&&(ret.phase==='rack'||ballPlaced())){
   state=READY;
+  if(beer.unlock){beer.unlock=false;beer.locked=false}
   if(gameOver)showEnd();
  }
  tick++;
  moveReturn();
+ moveBeer();
  lane.step(!!rake);
  if(reset!==RESET_RUNNING)tipPins(); // abgeräumte stehende Pins nicht umkippen
  moveParticles();
@@ -475,7 +541,7 @@ function drawPin(p,i){
  }
  ctx.rotate(p.r+(p.tilt||0)+(p.wob?Math.sin(tick*.8)*p.wob*.5:0)+quakeTilt(i));
  ctx.scale(PZ,PZ);
- ctx.globalAlpha=(rake&&p.y<14)?Math.max(0,(p.y+10)/24):1;
+ ctx.globalAlpha*=(rake&&p.y<14)?Math.max(0,(p.y+10)/24):1; /* *=: Doppelbild zeichnet blasser */
  ctx.fillStyle='#f7f2e6';
  ctx.beginPath();ctx.ellipse(0,2,7,11,0,0,7);ctx.fill();
  ctx.beginPath();ctx.ellipse(0,-10,4.5,5,0,0,7);ctx.fill();
@@ -552,6 +618,109 @@ function drawParticles(){
  particles.forEach(p=>{ctx.fillStyle=p.w?'rgba(255,255,255,'+p.l+')':'rgba(255,170,60,'+p.l+')';drawStar(p.x,p.y,p.s*p.l/2)});
 }
 
+/* ---------- Zielwasser: Harasse und Flaschen ----------
+   Leicht von oben (BEER_CAM) und mit Perspektive gesehen. Koordinaten in Bahn-Einheiten um die Harasse:
+   x nach rechts, u nach oben, z zum Spieler; (0,0,0) = Mitte des Harassen-Bodens. */
+function bproj(x,u,z){
+ const s=Math.sin(BEER_CAM),c=Math.cos(BEER_CAM),k=BEER_PERSP/(BEER_PERSP-u*s-z*c);
+ return {X:x*k,Y:(z*s-u*c)*k,k};
+}
+/* Masse: Flaschengrösse passend zum Fach, Höhe der Harasse etwa die halbe Flasche */
+const CG=(()=>{const {cols,rows,pitch,wall}=CRATE,sc=(pitch/2-.7)/6;return {sc,w:cols*pitch/2+wall,d:rows*pitch/2+wall,h:41.4*sc*.5+1.5}})();
+const slotAt=i=>({x:(i%CRATE.cols-(CRATE.cols-1)/2)*CRATE.pitch,z:(Math.floor(i/CRATE.cols)-(CRATE.rows-1)/2)*CRATE.pitch,r:Math.floor(i/CRATE.cols)});
+/* Flasche als Drehkörper (Höhe h ab Boden → Radius; Kronkorken ab 39) und ihre Farbringe (Etiketten, Kronkorken) */
+const BOTTLE_H=41.4;
+const bottleR=h=>h<21?6:h<31?6-3.6*((h-21)/10)**2*(3-2*(h-21)/10):h<39?2.4:h<BOTTLE_H?3:0;
+const bottleBand=h=>h>=39?'#d9a521':h>=24&&h<26.5?'#b8322f':h>=7&&h<17?(h>=11&&h<14?'#ff7a1a':'#f1e4c8'):null;
+const BOTTLE_HS=Array.from({length:Math.ceil(BOTTLE_H/.35)},(_,i)=>i*.35);
+/* b: {x, u, z (Boden), sc (Grösse), th (Neigung zum Spieler), cap (zu), level (Füllstand 0–1)}.
+   Gezeichnet als Ringe von hinten nach vorne, darüber einmal die Rundung, offen mit Blick in die Öffnung */
+function drawBottle(c,b){
+ const s=Math.sin(b.th+BEER_CAM),ay=Math.cos(b.th),az=Math.sin(b.th),piv=20*b.sc,lvl=33*b.level;
+ const ring=h=>{const d=h*b.sc-piv;return bproj(b.x,b.u+piv+d*ay,b.z+d*az)};
+ const hs=BOTTLE_HS.filter(h=>b.cap||h<39);if(s<0)hs.reverse();
+ const rs=hs.map(h=>{const p=ring(h),rx=bottleR(h)*b.sc*p.k;return {h,X:p.X,Y:p.Y,rx,ry:Math.max(.02,rx*Math.abs(s))}});
+ rs.forEach(r=>{c.fillStyle=bottleBand(r.h)||(r.h<lvl?'#9a5a18':'#4a260d');c.beginPath();c.ellipse(r.X,r.Y,r.rx,r.ry,0,0,7);c.fill()});
+ const m=ring(20),w=6*b.sc*m.k,g=c.createLinearGradient(m.X-w,0,m.X+w,0);
+ g.addColorStop(0,'rgba(0,0,0,.45)');g.addColorStop(.3,'rgba(255,220,170,.25)');g.addColorStop(.55,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.5)');
+ c.beginPath();rs.forEach(r=>{c.moveTo(r.X+r.rx,r.Y);c.ellipse(r.X,r.Y,r.rx,r.ry,0,0,7)});c.fillStyle=g;c.fill();
+ if(!b.cap&&s>.05){const p=ring(39),r=1.5*b.sc*p.k;c.fillStyle='#120700';c.beginPath();c.ellipse(p.X,p.Y,r,r*s,0,0,7);c.fill()}
+}
+function crateQuad(c,pts,fill){
+ c.beginPath();pts.forEach(([x,u,z],i)=>{const p=bproj(x,u,z);i?c.lineTo(p.X,p.Y):c.moveTo(p.X,p.Y)});c.closePath();c.fillStyle=fill;c.fill();
+}
+/* Harasse mit allen Flaschen in den Fächern. mov: Flasche, die gerade in ihrem Fach steckt (hinter Front und vorderen Reihen) */
+function drawCrate(c,mov){
+ const [base,light,dark]=CRATE_COLORS,{w,d,h}=CG,t=CRATE.wall,P=CRATE.pitch;
+ crateQuad(c,[[-w-1,0,-d],[w+1,0,-d],[w+2,0,d+2],[-w-2,0,d+2]],'rgba(0,0,0,.35)');
+ /* innen: Boden, Rückwand, Seitenwände; Rand hinten und seitlich */
+ crateQuad(c,[[-w+t,0,-d+t],[w-t,0,-d+t],[w-t,0,d-t],[-w+t,0,d-t]],'#120806');
+ crateQuad(c,[[-w+t,0,-d+t],[w-t,0,-d+t],[w-t,h,-d+t],[-w+t,h,-d+t]],dark);
+ crateQuad(c,[[-w+t,0,-d+t],[-w+t,0,d-t],[-w+t,h,d-t],[-w+t,h,-d+t]],dark);
+ crateQuad(c,[[w-t,0,-d+t],[w-t,0,d-t],[w-t,h,d-t],[w-t,h,-d+t]],dark);
+ crateQuad(c,[[-w,h,-d],[w,h,-d],[w,h,-d+t],[-w,h,-d+t]],light);
+ crateQuad(c,[[-w,h,-d],[-w+t,h,-d],[-w+t,h,d],[-w,h,d]],light);
+ crateQuad(c,[[w-t,h,-d],[w,h,-d],[w,h,d],[w-t,h,d]],light);
+ /* Reihe für Reihe von hinten nach vorne: Trennwand, Flaschen */
+ for(let r=0;r<CRATE.rows;r++){
+  const z0=(r-(CRATE.rows-1)/2)*P-P/2;
+  if(r)crateQuad(c,[[-w+t,0,z0],[w-t,0,z0],[w-t,h*.7,z0],[-w+t,h*.7,z0]],base);
+  for(let k=0;k<CRATE.cols;k++){
+   const i=r*CRATE.cols+k,st=beer.slots[i];if(st==='out')continue;
+   const p=slotAt(i);drawBottle(c,{x:p.x,u:.5,z:p.z,sc:CG.sc,th:0,cap:st==='full',level:st==='full'?1:0});
+  }
+  if(mov&&mov.r===r)drawBottle(c,mov.b);
+ }
+ /* Front mit Griffloch, Rand vorne */
+ crateQuad(c,[[-w,0,d],[w,0,d],[w,h,d],[-w,h,d]],base);
+ const hw=w*.45,hy=h*.62,hh=h*.14;
+ crateQuad(c,[[-hw,hy-hh,d],[hw,hy-hh,d],[hw,hy+hh,d],[-hw,hy+hh,d]],'#120806');
+ crateQuad(c,[[-w,h,d-t],[w,h,d-t],[w,h,d],[-w,h,d]],light);
+}
+/* Flasche in Bewegung: aus dem Fach hoch, nach vorne zum Spieler, trinken (zum Spieler geneigt, wird leer), zurück */
+function movingBottle(a){
+ const p=slotAt(a.i),{rise,drink}=BEER_STEPS,T=a.t,e=k=>k*k*(3-2*k);
+ const slot={x:p.x,u:.5,z:p.z,sc:CG.sc},high={...slot,u:CG.h+4},hand={x:0,u:CG.h+BEER_HAND.up,z:CG.d+BEER_HAND.z,sc:CG.sc*BEER_HAND.size};
+ const at=(k,f,o)=>({x:f.x+(o.x-f.x)*k,u:f.u+(o.u-f.u)*k,z:f.z+(o.z-f.z)*k,sc:f.sc+(o.sc-f.sc)*k});
+ if(T<rise){const k=T/rise;return {...(k<.4?at(e(k/.4),slot,high):at(e((k-.4)/.6),high,hand)),th:0,cap:true,level:1}}
+ if(T<rise+drink){const k=(T-rise)/drink,l=Math.sin(Math.PI*k);return {...hand,u:hand.u+4*l,th:BEER_TIP*l,cap:false,level:1-k}}
+ const k=(T-rise-drink)/BEER_STEPS.back;
+ return {...(k<.6?at(e(k/.6),hand,high):at(e((k-.6)/.4),high,slot)),th:0,cap:false,level:0};
+}
+/* Harasse vorgezeichnet (ändert sich nur beim Herausnehmen und Zurückstellen): Ausschnitt um den Boden in Bahn-Einheiten */
+const CRATE_IMG={l:-24,t:-84,w:48,h:108};
+function crateImage(){
+ const c=document.createElement('canvas');c.width=Math.ceil(CRATE_IMG.w*dpr);c.height=Math.ceil(CRATE_IMG.h*dpr);
+ const g=c.getContext('2d');g.scale(dpr,dpr);g.translate(-CRATE_IMG.l,-CRATE_IMG.t);drawCrate(g);
+ return c;
+}
+function drawBeer(){
+ const a=beer.act,b=a&&movingBottle(a),p=a&&slotAt(a.i),inside=b&&b.u<CG.h+3&&Math.abs(b.z-p.z)<.01;
+ ctx.save();ctx.translate(CRATE.x,CRATE.y);
+ if(inside)drawCrate(ctx,{b,r:p.r}); /* steckt im Fach: kurz alles frisch zeichnen */
+ else{
+  ctx.drawImage(beer.img||(beer.img=crateImage()),CRATE_IMG.l,CRATE_IMG.t,CRATE_IMG.w,CRATE_IMG.h);
+  if(b)drawBottle(ctx,b);
+ }
+ /* Kronkorken springt ab */
+ const ct=a?a.t-BEER_STEPS.rise:-1;
+ if(b&&!REDUCED&&ct>=0&&ct<BEER_CAP_STEPS){
+  const k=ct/BEER_CAP_STEPS,q=bproj(b.x+k*10,b.u+BOTTLE_H*b.sc+18*k-26*k*k,b.z);
+  ctx.globalAlpha=1-k;ctx.translate(q.X,q.Y);ctx.rotate(k*9);ctx.fillStyle='#d9a521';
+  ctx.beginPath();ctx.ellipse(0,0,3*b.sc*q.k,1.2*b.sc*q.k,0,0,7);ctx.fill();
+ }
+ ctx.restore();
+}
+
+/* Zu viel Zielwasser: die Pins ein zweites Mal, blass und versetzt */
+function drawGhostPins(){
+ const G=BEER_GHOST,k=clamp(beer.L-G.from,0,1);if(k<.02)return;
+ const t=tick/60*G.speed,m=REDUCED?1:.7+.3*Math.sin(t);
+ ctx.save();ctx.globalAlpha=G.alpha*k;ctx.translate(k*G.dx*m,k*G.dy*(REDUCED?1:Math.sin(t*.7)));
+ lane.pins.forEach(drawPin);
+ ctx.restore();
+}
+
 /* Pfeil ab der Kugel Richtung Ziel, solange gezogen wird; Länge zeigt die Wucht */
 function drawAim(){
  const s=push&&pushShot();if(!s)return;
@@ -583,8 +752,10 @@ function draw(){
  if(z>.001){ctx.translate(d.x,d.y);ctx.scale(1+.6*z,1-z);ctx.translate(-d.x,-d.y)}
  drawLane();
  drawReturn();
+ drawBeer();
  drawAim();
  lane.pins.forEach(drawPin);
+ drawGhostPins();
  drawTable();
  drawRake();
  ctx.restore();
@@ -687,6 +858,7 @@ function loop(ts){
    Werfen (Schieben): Irgendwo auf der Bahn drücken und nach vorne ziehen. Die Kugel zielt in die Zugrichtung
    (nach links gezogen = nach links), die Länge des Zugs bestimmt die Wucht. Ein Pfeil zeigt Richtung und Wucht,
    bei viel Wucht zittert er. Loslassen wirft, zu kurz gezogen = abgebrochen.
+   Zielwasser: Klick auf die Harasse links trinkt (geht auch, während der Pinsetter arbeitet; ein Bier pro Wurf).
    Gespielt wird mit Maus oder Touch, eine Tastatursteuerung gibt es bewusst nicht. */
 
 const powerFill=$('pf'),powerValue=$('pv');
@@ -710,6 +882,7 @@ let grabbed=null; // {x,y,moved} solange die Kugel aus dem Rücklauf geholt wird
 let lastBallTap=0;
 const setSpot=x=>{spotX=clamp(x,SPOT_MIN,SPOT_MAX)};
 const onBall=p=>ret.phase==='held'&&Math.hypot(p.x-spotX,p.y-BALL_Y)<GRAB;
+const onBeer=p=>p.x>CRATE.x+CRATE_HIT.l&&p.x<CRATE.x+CRATE_HIT.r&&p.y>CRATE.y+CRATE_HIT.t&&p.y<CRATE.y+CRATE_HIT.b;
 const toLane=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
 /* Kugel liegt bereit, solange geworfen werden kann */
 function handBall(){
@@ -729,10 +902,9 @@ function pushShot(){
  const fx=push.x-push.sx,fy=push.sy-push.y,len=Math.hypot(fx,fy);
  if(fy<=0||len<TUNING.pushMin)return null;
  const p=Math.min(1,len/TUNING.pushLen);
- /* Zittern: unregelmässige Mischung zweier Schwingungen, wächst mit der Wucht */
+ /* Zittern (wächst mit der Wucht, Zielwasser macht es schwächer oder stärker) und Schwanken (zu viel Bier) */
  const t=(performance.now()-push.t)/1000+push.phase;
- const wob=TUNING.pushWobble*p*p*(Math.sin(t*5.3)+.6*Math.sin(t*8.9+1.7))/1.6;
- const tx=spotX+fx/fy*(BALL_Y-HEAD_Y)*TUNING.pushAim+wob;
+ const tx=spotX+fx/fy*(BALL_Y-HEAD_Y)*TUNING.pushAim+P.wobble(p,t,beer.H)+swayX();
  return {p,tx:clamp(tx,TARGET_MIN,TARGET_MAX)};
 }
 const pushLevel=()=>{const s=push&&pushShot();return s?s.p:0};
@@ -780,9 +952,11 @@ canvas.addEventListener('pointerdown',e=>{
  /* Kugel holen und auf der Bahn verschieben geht schon, während der Pinsetter noch arbeitet;
     werfen erst, wenn alles bereit ist. Nach dem letzten Wurf nicht: erst kommt die Endwertung */
  const p=toLane(e),busy=state!==READY,hintOpen=hintTimer>0;
- if(busy&&(gameOver||!inRack(p)&&!onBall(p)))return;
+ if(busy&&(gameOver||!inRack(p)&&!onBall(p)&&!onBeer(p)))return;
  e.preventDefault();
  if(!busy&&gameOver){restart();return}
+ /* Harasse: Bier nehmen (oder Spruch, wenn schon getrunken bzw. leer) */
+ if(onBeer(p)){drink(p);return}
  try{canvas.setPointerCapture(e.pointerId)}catch(_){}
  if(!busy)clearMessages();
  /* Kugel aus dem Rücklauf holen */
@@ -808,7 +982,7 @@ canvas.addEventListener('pointermove',e=>{
   if(Math.hypot(p.x-grabbed.sx,p.y-grabbed.sy)>GRAB_MOVE)grabbed.moved=true;
  }
  else if(moving)setSpot(toLane(e).x-moving.dx);
- else if(e.pointerType==='mouse'){const p=toLane(e);canvas.style.cursor=!(gameOver&&state!==READY)&&(onBall(p)||inRack(p))?'grab':''}
+ else if(e.pointerType==='mouse'){const p=toLane(e);canvas.style.cursor=gameOver&&state!==READY?'':onBall(p)||inRack(p)?'grab':onBeer(p)?'pointer':''}
 });
 canvas.addEventListener('pointerup',e=>{
  if(grabbed){

@@ -37,6 +37,9 @@ Fast alles, was sich ändert, steht in **`content.json`**. HTML oder JavaScript 
   - beim zweiten Wurf: `spare`, `rinne2`, `luft2`, `knapp2` (einer bleibt stehen), `rest2gut`, `rest2mittel`, `rest2schwach`
   - letzter Wurf im 10. Frame auf neue Pins: `ende0`, `ende_wenig`, `ende_viel`
   - `keinekugel`: Klick auf die Bahn, bevor die Kugel aus dem Rücklauf geholt wurde (nur `any`). Am besten mit Hinweis, wo die Kugel liegt
+  - `bier`, `bierzittrig` und `bierviel`: beim Trinken von Zielwasser (nur `any`). `bier`, wenn die Wette gewonnen ist (ruhigere Hand), `bierzittrig`, wenn sie verloren ist, `bierviel`, wenn sie verloren ist und das Ziel schon schwankt
+  - `bierleer`: Klick auf die Harasse, obwohl seit dem letzten Wurf schon getrunken wurde (nur `any`). Am besten mit Hinweis, dass es erst nach dem nächsten Wurf wieder Bier gibt
+  - `harasseleer`: Klick auf die Harasse, wenn alle sechs Flaschen leer sind (nur `any`)
   - `{rest}` wird durch die Zahl der stehenden Pins ersetzt („zwei“, „drei“ …). Nur dort verwenden, wo mindestens zwei Pins stehen, sonst entsteht „einer sind …“.
   - Strike- und Spare-Sprüche nicht mit „Strike!“ oder „Spare!“ beginnen, der Titel steht schon gross im Stern.
   - Schweizer Schreibweise: „ss“ statt „ß“.
@@ -57,8 +60,11 @@ Alle Werte für das Spielgefühl stehen oben in **`js/physics.js`** im Block `TU
 - `pushAim`: wie stark seitliches Ziehen die Richtung ändert (kleiner = verzeihender).
 - `pushWobble`: wie stark der Pfeil bei viel Wucht zittert.
 - `speedMin` / `speedMax`: Tempo der Kugel bei wenig bzw. voller Wucht.
+- `beerOdds`, `beerCalm`, `beerShaky`, `beerHandMin`, `beerHandMax`, `beerRecover`, `beerSafe`, `beerSway`, `beerSwayMax`, `beerDecay`: Zielwasser (siehe unten).
 
-Ablauf und Grafik (Zeiten der Meldungen, Pinsetter, umgefallene Pins, Kugelrücklauf, Bahnlogo) lassen sich im Abschnitt **Einstellungen** am Anfang von `js/game.js` verstellen.
+**Zielwasser:** Links neben der Bahn steht eine Harasse mit sechs Flaschen, leicht von oben gesehen. Ein Klick nimmt die angeklickte volle Flasche heraus (daneben geklickt: die nächstgelegene), der Kronkorken springt ab, getrunken wird zum Spieler hin, dann kommt die leere Flasche zurück in ihr Fach. Wie viele Bier es waren, zeigen die leeren Flaschen (ohne Kronkorken). Pro Wurf gibt es ein Bier, nach sechs ist die Harasse leer. Jedes Bier ist eine Wette: Mit der Chance aus `beerOdds` wird das Zittern schwächer (mal `beerCalm`), sonst stärker (mal `beerShaky`). Die Chance hängt vom Pegel ab: 80 % beim ersten Bier, dann 55 %, 30 % und ab dem vierten am Stück 10 %. Der Pegel steigt pro Bier um eins und sinkt bei jedem Wurf ohne Bier um `beerDecay`, die Hand erholt sich dabei um `beerRecover`. Ab `beerSafe` schwankt zudem der Zielpfeil langsam hin und her (`beerSway` pro Bier darüber), die Bahn bleibt ruhig. Zudem sieht man die Pins doppelt (nur Grafik, Einstellung `BEER_GHOST` in `js/game.js`). Der Spruch verrät, wie die Wette ausgegangen ist. Ein neues Spiel beginnt mit voller Harasse und nüchtern. Aussehen, Blickwinkel und Ablauf von Harasse und Flaschen stehen in `js/game.js` unter `CRATE…` und `BEER_…`.
+
+Ablauf und Grafik (Zeiten der Meldungen, Pinsetter, umgefallene Pins, Kugelrücklauf, Zielwasser, Bahnlogo) lassen sich im Abschnitt **Einstellungen** am Anfang von `js/game.js` verstellen.
 
 Nach einer Änderung `node --test` laufen lassen: `tests/physics.test.js` wirft ein paar tausend simulierte Kugeln und meldet die aktuelle Strike-Quote. Er schlägt fehl, wenn das Spiel deutlich zu leicht oder zu schwer wird oder die Tasche sich nicht mehr lohnt.
 
@@ -85,7 +91,7 @@ node --test
 ```
 
 - `tests/rules.test.js`: Zählung (ganze Spiele inkl. 300 und Sonderfälle im 10. Frame), Frame-Ablauf, Wahl der Spruchgruppe, Spruchauswahl, Bewertung, Bestmarke
-- `tests/physics.test.js`: Aufstellung, Rinnenwurf, gleicher Zufall ergibt gleichen Wurf, und eine Simulation der Spielbarkeit (Strike-Quote in der Tasche zwischen 25 und 55 %, Tasche besser als die Mitte)
+- `tests/physics.test.js`: Aufstellung, Rinnenwurf, gleicher Zufall ergibt gleichen Wurf, und eine Simulation der Spielbarkeit (Strike-Quote in der Tasche zwischen 25 und 55 %, Tasche besser als die Mitte, im Schnitt hilft ein Bier und schaden drei am Stück)
 - `tests/content.test.js`: prüft `content.json` auf typische Bearbeitungsfehler (fehlende oder falsch geschriebene Gruppen, leere oder doppelte Sprüche, `{rest}` an falscher Stelle, „Strike!“ am Anfang, „ß“, Lücken in `endwertung`, Platzhalter in `rekord` und `teilen`). Die Meldungen nennen Gruppe und Spruch.
 - `tests/csp.test.js`: prüft die Sicherheitsregeln (Content-Security-Policy) in `index.html`. Wer das kleine Skript im Kopf von `index.html` ändert, muss dessen Hash in der CSP nachführen; der Test nennt den neuen Wert.
 - `tests/layout.test.js`: öffnet die Vorschau in Chrome im Hintergrund und schlägt fehl, wenn ein Spruch nicht in seine Einblendung passt. Speichert dabei ein Bild aller Einblendungen unter `tests/vorschau.png` (nicht im Repository). Ohne Chrome wird dieser Test übersprungen, ein anderer Pfad geht mit `CHROME_PATH=/pfad/zu/chrome node --test`.

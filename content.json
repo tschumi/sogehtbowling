@@ -381,6 +381,58 @@
         "Pantomime-Bowling ist erst nächstes Jahr olympisch. Kugel rechts holen.",
         "Ohne Kugel wird das schwierig. Sie liegt rechts im Rücklauf."
       ]
+    },
+    "bier": {
+      "any": [
+        "Ruhige Hand, klarer Blick. Jetzt aber zielen.",
+        "Das war kein Bier, das war Präzisionsflüssigkeit.",
+        "Die Hand ist jetzt ruhig wie der Brienzersee am Sonntagmorgen.",
+        "Feenstaub mit Schaumkrone. Wirkt garantiert.",
+        "Ein kleiner Schluck für dich, ein grosser für die Treffsicherheit.",
+        "Prost! Die Pins zittern schon, du nicht mehr."
+      ]
+    },
+    "bierzittrig": {
+      "any": [
+        "Falsches Bier erwischt. Die Hand zittert wie ein Lämmerschwanz.",
+        "Das war wohl eher Wackelwasser.",
+        "Zielwasser abgelaufen? Die Hand ist jedenfalls nervöser als vorher.",
+        "Ups. Das Bier hat sich für die andere Seite entschieden.",
+        "Die Hand flattert. Vielleicht doch lieber Mineral.",
+        "Nicht jedes Bier ist ein Zielwasser. Dieses hier war keins."
+      ]
+    },
+    "bierviel": {
+      "any": [
+        "Die Bahn war vorhin aber noch gerade.",
+        "Zielwasser ist gut. Zielmeer eher nicht.",
+        "Wer hat die Bahn auf ein Schiff gebaut?",
+        "Der Pinsetter schwankt. Ganz sicher der Pinsetter.",
+        "Jetzt helfen nur noch Gottvertrauen und Feenstaub.",
+        "Sind das zehn Pins oder zwanzig? Einfach auf die Mitte halten.",
+        "Noch eins, und du bowlst auf der Nachbarbahn."
+      ]
+    },
+    "bierleer": {
+      "any": [
+        "Ruhig, Brauner. Wirf erst mal.",
+        "Erst werfen, dann nachschenken.",
+        "Die Harasse hat Regeln: ein Bier pro Wurf.",
+        "Die nächste Flasche wartet schon. Aber erst nach dem Wurf.",
+        "Nachschub gibt es nach dem nächsten Wurf.",
+        "Durst ist kein Grund, nicht zu bowlen. Zuerst die Kugel.",
+        "Schütteln bringt nichts. Werfen schon."
+      ]
+    },
+    "harasseleer": {
+      "any": [
+        "Sechs Bier, sechs Zielwasser. Ab jetzt zählt nur noch Talent.",
+        "Die Harasse ist leer. Der Durst hoffentlich auch.",
+        "Feierabend an der Harasse. Der Rest wird nüchtern geworfen.",
+        "Mehr Bier gibt es erst im nächsten Spiel.",
+        "Leergut ist auch eine Leistung.",
+        "Kein Nachschub mehr. Jetzt hilft nur noch Feenstaub."
+      ]
     }
   },
   "endwertung": [

@@ -93,3 +93,53 @@ describe('Spielbarkeit (Simulation mit 800 Würfen pro Zielpunkt und Startpunkt)
   assert.ok(crossed<pocket);
  });
 });
+
+/* Strike-Quote mit Zielwasser: hand = Faktor auf das Zittern, L = Pegel (Schwanken). Der simulierte Spieler wirft mit viel Wucht
+   auf die Tasche und lässt im Zufallsmoment los, Zittern und Schwanken wirken also wie im Spiel ohne Ausgleich durch gutes Timing */
+function beerRate(hand,L,throws=1500,seed=11){
+ const rand=seeded(seed),lane=P.createLane({rand}),T=P.TUNING;
+ let strikes=0;
+ for(let i=0;i<throws;i++){
+  const side=i%2?1:-1,p=Math.min(1,.85+gauss(rand)*.1);
+  const off=P.wobble(p,rand()*100,hand)+P.beerSway(L)*P.sway(rand()*100);
+  if(roll(lane,P.MID+side*10+gauss(rand)*3+off,T.speedMin+(T.speedMax-T.speedMin)*p,P.MID)===10)strikes++;
+ }
+ return strikes/throws;
+}
+/* Erwartete Strike-Quote nach n Bier am Stück: alle Ausgänge der Wetten, gewichtet mit ihrer Wahrscheinlichkeit */
+function expectedRate(n){
+ let sum=0;
+ for(let m=0;m<1<<n;m++){
+  let s={L:0,hand:1},pr=1;
+  for(let k=0;k<n;k++){const good=!!(m>>k&1),o=P.TUNING.beerOdds[Math.min(3,Math.floor(s.L))];pr*=good?o:1-o;s=P.drinkBeer(s,()=>good?0:1)}
+  sum+=pr*beerRate(s.hand,s.L);
+ }
+ return sum;
+}
+
+describe('Zielwasser',()=>{
+ test('die Chancen werden mit jedem Bier am Stück schlechter, Pausen machen sie wieder besser',()=>{
+  const rand=seeded(4);let good=[0,0,0,0];const N=4000;
+  for(let i=0;i<N;i++){let s={L:0,hand:1};for(let k=0;k<4;k++){const r=P.drinkBeer(s,rand);if(r.good)good[k]++;s=r}}
+  good=good.map(g=>g/N);
+  for(let k=1;k<4;k++)assert.ok(good[k]<good[k-1],`Bier ${k+1}: ${good[k]} nicht schlechter als Bier ${k}: ${good[k-1]}`);
+  let s=P.drinkBeer({L:0,hand:1},()=>0);for(let i=0;i<4;i++)s=P.soberUp(s);
+  assert.equal(Math.floor(s.L),0,'nach vier Würfen ohne Bier gilt wieder die Chance des ersten Biers');
+  assert.ok(Math.abs(s.hand-1)<.15,'die Hand erholt sich');
+ });
+ test('gewonnen beruhigt, verloren zittert; geschwankt wird erst ab dem dritten Bier',()=>{
+  assert.ok(P.drinkBeer({L:0,hand:1},()=>0).hand<1);
+  assert.ok(P.drinkBeer({L:0,hand:1},()=>1).hand>1);
+  assert.equal(P.beerSway(2),0);assert.ok(P.beerSway(3)>0);
+  assert.equal(P.beerSway(99),P.TUNING.beerSwayMax);
+ });
+ const pct=x=>Math.round(x*100)+' %';
+ const r=[0,1,2,3].map(expectedRate);
+ test(`das erste Bier lohnt sich im Schnitt: ${pct(r[1])} Strikes gegenüber ${pct(r[0])} nüchtern`,()=>{
+  assert.ok(r[1]>r[0],'TUNING.beerOdds[0] oder beerCalm erhöhen');
+  assert.ok(r[1]<=r[0]+.12,'Zielwasser zu stark: beerCalm senken');
+ });
+ test(`drei Bier am Stück schaden im Schnitt: ${pct(r[3])} Strikes gegenüber ${pct(r[0])} nüchtern (zwei: ${pct(r[2])})`,()=>{
+  assert.ok(r[3]<r[0],'beerSway erhöhen, beerSafe senken oder beerOdds verschlechtern');
+ });
+});
