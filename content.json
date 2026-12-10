@@ -471,5 +471,15 @@
     "So gut warst du hier noch nie. Alter Rekord: {bisher}.",
     "Rekord! Die {bisher} von früher sind Geschichte."
   ],
-  "teilen": "Schaffst du mehr?"
+  "teilen": "Schaffst du mehr?",
+  "einfuehrung": {
+    "hallo": ["Na? Zum ersten Mal hier?", "Soll ich dir kurz zeigen, wie hier gebowlt wird?"],
+    "ja": "Kurze Einführung starten",
+    "nein": "Nein danke, ich weiss, was zu tun ist",
+    "kugel": ["Kugel holen", "Tipp auf die Kugel oder zieh sie an den gewünschten Ort."],
+    "wurf": ["Werfen", "Vor oder neben der Kugel nach vorne ziehen um zu zielen und die Stärke zu dosieren, dann loslassen."],
+    "bier": ["Zielwasser", "Ein Bier zwischendurch? Jedes Bier kann deine Zielgenauigkeit verbessern, aber auch verschlechtern."],
+    "los": ["Los geht's!", "Ab jetzt zählt jeder Wurf."],
+    "neu": "Neu"
+  }
 }

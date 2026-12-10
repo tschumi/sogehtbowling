@@ -119,3 +119,19 @@ describe('Team',()=>{
   }
  });
 });
+
+describe('Einführung',()=>{
+ const E=content.einfuehrung,Tour=require('../js/tour.js');
+ test('jeder Schritt (und „los“ zum Schluss) hat Titel und Text, kein ß',()=>{
+  assert.ok(E&&typeof E==='object','"einfuehrung" fehlt');
+  for(const id of ['hallo',...Tour.STEPS.map(s=>s.id),'los']){
+   const v=E[id];
+   assert.ok(Array.isArray(v)&&v.length===2&&v.every(s=>typeof s==='string'&&s.trim()!==''),`"einfuehrung.${id}": [Titel, Text]`);
+   v.forEach(s=>assert.doesNotMatch(s,/ß/,`"einfuehrung.${id}"`));
+  }
+  for(const k of ['neu','ja','nein']){
+   assert.ok(typeof E[k]==='string'&&E[k].trim()!=='',`"einfuehrung.${k}" fehlt`);
+   assert.doesNotMatch(E[k],/ß/,`"einfuehrung.${k}"`);
+  }
+ });
+});

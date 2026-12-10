@@ -41,7 +41,6 @@ const HINT_MS=3500;                 // Hinweisband ohne Kugel; ein Klick schlies
 const MSG_MS={big:[4500,50],bubble:[2600,42]}; // Spruch nach dem Wurf (Stern bzw. Sprechblase): Grundzeit + pro Zeichen
 const RESET_DELAY_MS=900;           // so lange nach dem Spruch, bis der Pinsetter loslegt
 const SETTLE_STEPS=20;              // so lange muss alles ruhig sein, bevor der Wurf gezählt wird
-const HOWTO_DELAY_MS=6000;          // erster Besuch: Anleitung geht so lange nach dem Sichtbarwerden der Bahn auf
 
 /* Pinsetter */
 const TABLE_DOWN=44;                // Tisch unten: Pins abgesetzt
@@ -107,18 +106,37 @@ const BEER_GHOST={from:2,dx:11,dy:3,alpha:.5,speed:.9};
 
 const MAX_PARTICLES=400;            // Obergrenze für Funken und Feenstaub
 
+/* Einführung beim ersten Wurf (welche Schritte: tour.js, Texte: content.json unter einfuehrung) */
+const BEER_TIP_FRAME=2;            // Zielwasser-Hinweis (Schritt bier) erst ab diesem Frame, also nach dem ersten richtigen Frame
+const TOUR_TAP_MIN_MS=1500;        // so lange sind Zielwasser-Hinweis und „Los geht's!“ mindestens zu sehen, bevor ein Tipp auf die Bahn sie schliesst
+const TOUR_EDGE=4;                 // Zettel bleiben so viele Pixel innerhalb der Bahn (kleine Bildschirme)
+const TOUR_DELAY_MS=1200;           // so lange, nachdem die Bahn zu sehen und ihr Licht angesprungen ist (Flackern 0.6 s), bis der erste Schritt kommt
+const TOUR_MARK={kugel:{x:RET_X,y:RET_RACK_Y,rx:17,ry:17}}; // Ring um die Kugel im Rücklauf
+const TOUR_ARROW={bier:{x:CRATE.x,y:CRATE.y-64,len:32,w:22,bob:8,steps:50}}; // Pfeil von oben auf die Harasse (zu wenig Platz für einen Ring):
+                                    // Spitze, Länge, Breite der Spitze, wippt so weit, eine Runde in Schritten
+const TOUR_RING={grow:4,steps:70,color:'255,138,51'}; // Ring: pulsiert so weit hinaus, eine Runde in Schritten, Farbe (RGB)
+const TOUR_SWIPE={y:440,len:110,side:14,steps:130,phase:[.12,.22,.62,.8],hand:1,ring:10,burst:26,trail:.38};
+ // Wisch-Geste: Start deutlich vor der Foul-Linie (482; dahinter fasst man die Kugel an statt zu werfen), so weit nach vorne,
+ // so weit seitlich, eine Runde in Schritten; phase: Anteile der Runde, bis zu denen der Finger erscheint, drückt, zieht und
+ // nach dem Loslassen ausblendet (danach Pause); hand: Grösse des Fingers (1 = etwa 48 hoch), ring: Ring beim Drücken (Radius),
+ // burst: so weit geht der Ring beim Loslassen auf, trail: Deckkraft der Spur
+/* Zettel mit dem Text: Spitze zeigt auf diese Stelle, Zettel links (l), rechts (r) oder oberhalb (t) davon */
+const TOUR_TIP={hallo:()=>({x:W/2,y:H*.52,side:'c'}),kugel:()=>({x:RET_X-22,y:RET_RACK_Y,side:'l'}),bier:()=>({x:CRATE.x+24,y:CRATE.y-62,side:'r'}),
+ wurf:()=>({x:clamp(spotX+TOUR_SWIPE.side,110,250),y:TOUR_SWIPE.y-TOUR_SWIPE.len-14,side:'t'})};
+
 /* Bestmarke und Teilen am Spielende */
 const BEST_KEY='hg-bestmarke';      // Eintrag im localStorage mit der persönlichen Bestmarke (nur in diesem Browser)
 const RECORD_SPARKS=6,RECORD_SPARK_N=28,RECORD_SPARK_MS=220; // neuer Rekord: so viele Funkenregen, je so viele Funken, im Abstand von
 const SHARE_DONE_MS=2200;           // so lange steht „Bild kopiert!“ o.ä. auf dem Teilen-Knopf, wenn das Gerät kein Teilen-Menü hat
 
 /* Sprüche, Bewertung, Rekord- und Teilen-Texte kommen aus content.json (geladen von site.js) */
-let sprueche={},wertung=[],rekordTexte=[],teilen='';
+let sprueche={},wertung=[],rekordTexte=[],teilen='',einf={};
 (window.HG_CONTENT||Promise.resolve({})).then(c=>{
  if(c&&c.sprueche)sprueche=c.sprueche;
  if(c&&Array.isArray(c.endwertung))wertung=c.endwertung;
  if(c&&Array.isArray(c.rekord))rekordTexte=c.rekord;
  if(c&&typeof c.teilen==='string')teilen=c.teilen;
+ if(c&&c.einfuehrung)einf=c.einfuehrung;
 }).catch(()=>{});
 const say=createSay(()=>sprueche);
 
@@ -138,6 +156,8 @@ let tick=0;            // Schrittzähler (für das Wackeln der Pins)
 let frames=[],frameNo=1,ballInFrame=1,gameOver=false,finalScore=0;
 let rekordAlt=null;    // bisherige Bestmarke, wenn dieses Spiel sie übertroffen hat, sonst null
 let msgOpen=false,msgTimer=0;
+let throws=0;          // Würfe seit dem Laden (für die Einführung)
+let practice=false;    // nächster Wurf ist der Übungswurf der Einführung (zählt nicht)
 /* Zielwasser: goal = Pegel (Anzahl Bier, baut pro Wurf ohne Bier ab), hand = Faktor auf das Zittern (1 = nüchtern, siehe
    HGPhysics.drinkBeer); L und H = aktuelle Wirkung davon (folgen goal und hand langsam),
    slots = Fächer der Harasse ('full', 'empty' oder 'out' = gerade in der Hand), act = Flasche in Bewegung {i: Fach, t: Schritte},
@@ -246,7 +266,7 @@ function newGame(){
 function throwBall(tx,v){
  if(state!==READY)return;
  if(gameOver)newGame();
- state=ROLLING;settle=0;
+ state=ROLLING;settle=0;throws++;
  clearMessages();
  lane.launch(tx,lastV=v,spotX);
  ret.phase='out';ret.due=false;
@@ -296,27 +316,32 @@ function scoreThrow(){
  const pins=lane.pins;
  const n=pins.filter(p=>p.d).length,left=pins.length-n,fresh=pins.length===10,all=10-left;
  const f=frameNo-1,r=frames[f];
- r.push(n);
  const strike=fresh&&n===10,spare=!fresh&&left===0;
+ /* Übungswurf der Einführung: kein Spruch, nichts eintragen, danach ein frisches Rack (next = 'uebung') */
+ const ueb=practice;practice=false;
+ if(!ueb)r.push(n);
  /* nächster Schritt: neuer Frame, gleiche Pins weiter, frisches Rack (10. Frame) oder Spielende */
- const next=nextStep(r,f,strike,left);
- const key=spruchKey({fresh,n,left,gut:lane.gutter,mitte:pins.filter(p=>!p.d).every(p=>p.k<1),last:next==='end'});
- const t=say(key,left,lastV);
- if(spare||strike)comicTitle(spare?'spare':'strike',spare?'SPARE!':'STRIKE!',t);
- else HGComics.bubble(overlay,(lane.gutter&&n===0)?'RINNE!':all+' von 10',t);
- const [ms,perChar]=strike||spare?MSG_MS.big:MSG_MS.bubble;
- clearTimeout(msgTimer);msgTimer=setTimeout(dismiss,ms+t.length*perChar);
+ const next=ueb?'uebung':nextStep(r,f,strike,left);
+ if(!ueb){
+  const key=spruchKey({fresh,n,left,gut:lane.gutter,mitte:pins.filter(p=>!p.d).every(p=>p.k<1),last:next==='end'});
+  const t=say(key,left,lastV);
+  if(spare||strike)comicTitle(spare?'spare':'strike',spare?'SPARE!':'STRIKE!',t);
+  else HGComics.bubble(overlay,(lane.gutter&&n===0)?'RINNE!':all+' von 10',t);
+  const [ms,perChar]=strike||spare?MSG_MS.big:MSG_MS.bubble;
+  clearTimeout(msgTimer);msgTimer=setTimeout(dismiss,ms+t.length*perChar);
+ }
  if(next==='end'){gameOver=true;finalScore=renderSheet();rekordAlt=saveBest(finalScore)}
  else renderSheet();
 
  const startReset=()=>{
   reset=RESET_RUNNING;
-  if(next==='frame'){planReset(false);ballInFrame=1;frameNo++}
+  if(next==='uebung')planReset(false);
+  else if(next==='frame'){planReset(false);ballInFrame=1;frameNo++}
   else if(next==='end'){planReset(false);ballInFrame=1}
   else{planReset(next==='keep');ballInFrame++}
   renderSheet();
  };
- state=SHOWING;msgOpen=true;reset=RESET_PENDING;
+ state=SHOWING;msgOpen=!ueb;reset=RESET_PENDING;
  setTimeout(startReset,RESET_DELAY_MS);
 }
 
@@ -332,7 +357,7 @@ function step(){
  if(reset===RESET_RUNNING&&!jobs.length)reset=RESET_NONE;
  /* bereit für den nächsten Wurf, wenn Pinsetter fertig, Meldung zu und die Kugel zurück
     (in der Mulde oder schon vom Spieler geholt) */
- if(state===SHOWING&&!reset&&!msgOpen&&(ret.phase==='rack'||ballPlaced())){
+ if(state===SHOWING&&!reset&&!msgOpen&&(ret.phase==='rack'||ballPlaced())&&!tourHolds()){
   state=READY;
   if(beer.unlock){beer.unlock=false;beer.locked=false}
   if(gameOver)showEnd();
@@ -340,6 +365,7 @@ function step(){
  tick++;
  moveReturn();
  moveBeer();
+ moveTour();
  lane.step(!!rake);
  if(reset!==RESET_RUNNING)tipPins(); // abgeräumte stehende Pins nicht umkippen
  moveParticles();
@@ -618,6 +644,62 @@ function drawParticles(){
  particles.forEach(p=>{ctx.fillStyle=p.w?'rgba(255,255,255,'+p.l+')':'rgba(255,170,60,'+p.l+')';drawStar(p.x,p.y,p.s*p.l/2)});
 }
 
+/* ---------- Einführung: Ring um das, was man anklicken soll, bzw. die Wisch-Geste zum Werfen ---------- */
+function drawTour(){
+ const s=tour.shown&&tour.steps[tour.i];if(!s)return;
+ const m=TOUR_MARK[s.id],t=tour.t;
+ ctx.save();
+ if(m){
+  const k=REDUCED?0:(1-Math.cos(t*2*Math.PI/TOUR_RING.steps))/2,g=TOUR_RING.grow*k;
+  ctx.strokeStyle='rgba('+TOUR_RING.color+','+(1-.5*k)+')';ctx.lineWidth=3;
+  ctx.beginPath();ctx.ellipse(m.x,m.y,m.rx+g,m.ry+g,0,0,7);ctx.stroke();
+ }
+ const ar=TOUR_ARROW[s.id];
+ if(ar){
+  const k=REDUCED?0:(1-Math.cos(t*2*Math.PI/ar.steps))/2,y=ar.y-ar.bob*k,h=ar.w*.75;
+  ctx.beginPath();ctx.moveTo(ar.x,y);ctx.lineTo(ar.x-ar.w/2,y-h);ctx.lineTo(ar.x-ar.w/5,y-h);ctx.lineTo(ar.x-ar.w/5,y-ar.len);
+  ctx.lineTo(ar.x+ar.w/5,y-ar.len);ctx.lineTo(ar.x+ar.w/5,y-h);ctx.lineTo(ar.x+ar.w/2,y-h);ctx.closePath();
+  ctx.fillStyle='rgb('+TOUR_RING.color+')';ctx.strokeStyle='#14100a';ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();ctx.fill();
+ }
+ if(TOUR_STEPS[s.id].swipe)drawSwipe(t);
+ ctx.restore();
+}
+/* Finger drückt vor der Kugel auf die Bahn, zieht nach vorne (leicht seitlich) und lässt los; bei reduzierter Bewegung als stiller Pfeil */
+function drawSwipe(t){
+ const S=TOUR_SWIPE,[p0,p1,p2,p3]=S.phase,x0=spotX,y0=S.y,x1=x0+S.side,y1=y0-S.len;
+ const ring=(x,y,r,al)=>{ctx.strokeStyle='rgba(255,255,255,'+al+')';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.stroke()};
+ const trail=(x,y,al)=>{ctx.lineCap='round';ctx.strokeStyle='rgba(255,255,255,'+S.trail*al+')';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x,y);ctx.stroke()};
+ if(REDUCED){ /* still: Spur mit Pfeilspitze, Finger am Start */
+  trail(x1,y1,1);const r=Math.atan2(y1-y0,x1-x0);
+  ctx.beginPath();ctx.moveTo(x1+10*Math.cos(r-2.5),y1+10*Math.sin(r-2.5));ctx.lineTo(x1,y1);ctx.lineTo(x1+10*Math.cos(r+2.5),y1+10*Math.sin(r+2.5));ctx.stroke();
+  ring(x0,y0,S.ring,.7);drawFinger(x0,y0,1,0);return;
+ }
+ /* eine Runde: erscheinen, drücken (Ring), ziehen (Spur), loslassen (Ring geht auf, Finger blendet aus), Pause */
+ const f=t%S.steps/S.steps;if(f>=p3)return;
+ let a=0,k=1,press=0;
+ if(f<p0)k=f/p0;
+ else if(f<p1)press=(f-p0)/(p1-p0);
+ else if(f<p2){press=1;const u=(f-p1)/(p2-p1);a=u*u*(3-2*u)}
+ else{a=1;k=1-(f-p2)/(p3-p2)}
+ const x=x0+(x1-x0)*a,y=y0+(y1-y0)*a;
+ if(f>=p0&&f<p2)ring(x0,y0,S.ring+4*press,.7*press);
+ if(f>=p1)trail(x,y,f<p2?1:k);
+ if(f>=p2){const u=(f-p2)/(p3-p2);ring(x1,y1,S.ring+S.burst*u,.8*(1-u))}
+ drawFinger(x,y,k,f>=p0&&f<p2?press:0);
+}
+/* gezeichneter Zeigefinger, Spitze bei (x,y), al: Deckkraft, press 0..1: leicht eingedrückt (kein Emoji, sieht überall gleich aus) */
+function drawFinger(x,y,al,press){
+ if(al<=0)return;
+ ctx.save();ctx.globalAlpha=al;ctx.translate(x,y);const s=TOUR_SWIPE.hand*(1-.08*press);ctx.scale(s,s);
+ ctx.fillStyle='#f7f2e6';ctx.strokeStyle='#14100a';ctx.lineWidth=2.2;ctx.lineJoin='round';
+ ctx.beginPath();
+ ctx.moveTo(-6,4);ctx.lineTo(-6,-1);ctx.arc(0,-1,6,Math.PI,0);ctx.lineTo(6,16);
+ ctx.quadraticCurveTo(10,12,14,15);ctx.lineTo(14,20);ctx.quadraticCurveTo(18,17,21,21);ctx.lineTo(21,34);
+ ctx.quadraticCurveTo(20,46,8,48);ctx.lineTo(-4,48);ctx.quadraticCurveTo(-14,46,-16,36);
+ ctx.lineTo(-18,24);ctx.quadraticCurveTo(-18,18,-12,20);ctx.lineTo(-6,26);ctx.closePath();
+ ctx.fill();ctx.stroke();ctx.restore();
+}
+
 /* ---------- Zielwasser: Harasse und Flaschen ----------
    Leicht von oben (BEER_CAM) und mit Perspektive gesehen. Koordinaten in Bahn-Einheiten um die Harasse:
    x nach rechts, u nach oben, z zum Spieler; (0,0,0) = Mitte des Harassen-Bodens. */
@@ -761,6 +843,7 @@ function draw(){
  ctx.restore();
  drawBall();
  drawParticles();
+ drawTour();
 }
 
 /* ========== Kugelrücklauf ==========
@@ -914,7 +997,7 @@ function pushRelease(){
 }
 /* ---------- Spielanleitung (Info-Knopf) ----------
    Klick oder Tipp öffnet und schliesst, mit der Maus öffnet auch Darüberfahren.
-   Escape oder ein Klick auf die Anleitung oder daneben schliesst. Beim allerersten Besuch geht sie einmal von selbst auf. */
+   Escape oder ein Klick auf die Anleitung oder daneben schliesst. Beim ersten Besuch zeigt stattdessen die Einführung den ersten Wurf. */
 const infoBtn=document.querySelector('.hint .info'),howto=$('howto');
 let howtoPinned=false; // per Klick geöffnet (bleibt offen, bis man schliesst)
 function setHowto(open,pinned){
@@ -935,23 +1018,123 @@ if(infoBtn&&howto){
  addEventListener('keydown',e=>{
   if(e.key==='Escape'&&howto.classList.contains('open')){e.stopPropagation();setHowto(false,false)}
  },true);
- try{
-  if(!localStorage.getItem('hg-anleitung')&&'IntersectionObserver' in window){
-   const io=new IntersectionObserver(es=>{
-    if(!es.some(x=>x.isIntersecting))return;
-    io.disconnect();
-    setTimeout(()=>setHowto(true,true),HOWTO_DELAY_MS);
-    try{localStorage.setItem('hg-anleitung','1')}catch(_){}
-   },{threshold:.6});
-   io.observe(canvas);
-  }
- }catch(_){}
+}
+
+/* ---------- Einführung beim ersten Wurf ----------
+   Wer zum ersten Mal kommt, wird zuerst gefragt (hallo): Einführung starten oder nicht. Ohne fallen die Grundschritte weg
+   (HGTour.skip), der Zielwasser-Hinweis kommt trotzdem. Wirft jemand, ohne zu antworten, gilt das als Nein.
+   Statt einer Anleitung zum Lesen zeigt die Bahn Schritt für Schritt, was zu tun ist: Kugel holen, Übungswurf (zählt nicht,
+   danach ein frisches Rack), zum Schluss gross „Los geht's!“ (los).
+   Danach, im ersten Spiel nach dem ersten Frame, einmal der Zielwasser-Hinweis (bier; ein Tipp auf die Bahn schliesst ihn).
+   Ein Schritt ist dran, bis man es gemacht hat (done, auch wenn man es schon vorher getan hat), und zu sehen, sobald er passt
+   (ready). Dazu ein Zettel (#tour) mit Pfeil auf die Stelle und auf der Bahn ein pulsierender Ring bzw. die Wisch-Geste (drawTour).
+   Danach gibt es bewusst kein Überspringen mehr. Welche Schritte jemand noch sehen soll und was gespeichert wird, entscheidet HGTour (tour.js).
+   Texte: content.json, einfuehrung */
+const tourBox=$('tour');
+const tour={steps:[],i:0,seen:[],on:false,shown:false,t:0,at:0,dur:0,throws:0,shownThrows:0,ans:null}; // t: Schritte, seit der Schritt dran ist,
+                       // at: t beim Zeigen, dur: Dauer des Sterns (Schritte), ans: geklickter Knopf ('ja' oder 'nein')
+const tourBtns=tourBox?[...tourBox.querySelectorAll('button')]:[];
+/* btn: Knöpfe auf dem Zettel [Antwort, Kennung des Texts in content.json], end: beim Erledigen */
+const TOUR_STEPS={
+ hallo:{ready:()=>true,done:()=>tour.ans||throws>tour.throws,btn:[['ja','ja'],['nein','nein']],end:()=>{
+  if(tour.ans==='ja'){practice=!throws;return} /* Übungswurf nur, wenn noch nicht geworfen wurde */
+  const p=HGTour.skip(tour.seen);tour.steps=[tour.steps[tour.i],...p.steps];tour.seen=p.seen}},
+ kugel:{ready:()=>ret.phase==='rack'&&!grabbed,done:()=>ballPlaced()},
+ wurf:{ready:()=>state===READY&&ballPlaced()&&!push,done:()=>throws>tour.throws,swipe:true},
+ /* Zielwasser: kein Teil der Einführung, sondern ein Hinweis im ersten Spiel, sobald der erste Frame gespielt ist
+    (BEER_TIP_FRAME), schon während der Pinsetter arbeitet. Erledigt mit einem Bier (auch schon vorher), einem Tipp auf die Bahn
+    oder dem nächsten Wurf, beides erst, wenn er TOUR_TAP_MIN_MS zu sehen war (sonst schliesst ihn gleich der Griff zur Kugel;
+    nach einem zu schnellen Wurf kommt er noch einmal) */
+ bier:{ready:()=>state!==ROLLING&&!msgOpen&&!hintTimer&&!beer.act&&frameNo>=BEER_TIP_FRAME&&!gameOver&&!overlay.querySelector('svg'),
+  done:()=>beer.locked||tour.ans==='weg'||tour.shown&&throws>tour.shownThrows&&tourLong()},
+ /* Abschluss als Comic-Stern statt Zettel: sobald nach dem Übungswurf das neue Rack steht; nicht über einem Hinweis (z.B. vom
+    Bier). Bis er TOUR_TAP_MIN_MS zu sehen war, wartet READY (tourHolds), sonst wischt ihn der erste Wurf gleich weg.
+    Weg nach der Zeit, beim Tipp auf die Bahn oder beim Werfen */
+ los:{ready:()=>state!==ROLLING&&reset===RESET_NONE&&!hintTimer&&!beer.act,done:()=>tour.shown&&(tour.t-tour.at>tour.dur||throws>tour.throws),star:true}
+};
+const TOUR_TEXT={hallo:['Na? Zum ersten Mal hier?','Soll ich dir kurz zeigen, wie hier gebowlt wird?'],
+ ja:'Kurze Einführung starten',nein:'Nein danke, ich weiss, was zu tun ist',kugel:['Kugel holen','Tipp auf die Kugel.'],wurf:['Das ist eine Übung','Vor der weissen Linie drücken, nach vorne ziehen, loslassen.'],
+ los:['Los geht\'s!','Ab jetzt zählt jeder Wurf.'],bier:['Zielwasser','Ein Bier zwischendurch? Jedes Bier kann deine Zielgenauigkeit verbessern, aber auch verschlechtern.']};
+const tourAt=id=>tour.on&&tour.steps[tour.i]&&tour.steps[tour.i].id===id;
+/* hält READY zurück, bis der Stern „Los geht's!“ lange genug zu sehen war */
+const tourLong=()=>tour.shown&&tour.t-tour.at>=TOUR_TAP_MIN_MS/STEP; /* der Zettel bzw. Stern ist lange genug zu sehen */
+const tourHolds=()=>tourAt('los')&&!tourLong();
+const saveTour=v=>{try{localStorage.setItem(HGTour.KEY,v)}catch(_){}};
+function startTour(){
+ if(TEST||!window.HGTour||!tourBox)return;
+ let stored=null,old=false;
+ try{stored=localStorage.getItem(HGTour.KEY);old=HGTour.OLD_KEYS.some(k=>localStorage.getItem(k)!==null)}catch(_){}
+ const p=HGTour.plan(stored,old);
+ Object.assign(tour,{steps:p.steps,seen:p.seen,i:0,t:0,throws,shown:false,on:p.steps.length>0});
+ /* Übungswurf: wer die Grundschritte ohne vorherige Frage bekommt (angebrochene Einführung), sonst erst nach „ja“ (hallo) */
+ practice=!throws&&p.steps.some(x=>x.id==='wurf')&&!p.steps.some(x=>x.id==='hallo');
+ saveTour(p.seen.join(','));
+}
+function showTour(s){
+ const [a,b]=Array.isArray(einf[s.id])?einf[s.id]:TOUR_TEXT[s.id];
+ tour.shown=true;tour.at=tour.t;tour.shownThrows=throws;
+ if(TOUR_STEPS[s.id].star){comicTitle('los',a,b);tour.dur=(MSG_MS.big[0]+b.length*MSG_MS.big[1])/STEP;return}
+ tourBox.querySelector('b').textContent=s.neu?(einf.neu||'Neu')+': '+a:a;
+ tourBox.querySelector('span').textContent=b;
+ const bt=TOUR_STEPS[s.id].btn||[];
+ tourBtns.forEach((x,i)=>{const k=bt[i];x.hidden=!k;if(!k)return;x.dataset.ans=k[0];x.textContent=typeof einf[k[1]]==='string'?einf[k[1]]:TOUR_TEXT[k[1]]});
+ placeTour(s);
+ tourBox.classList.add('on');
+}
+/* Zettel an seine Stelle (in % der Bahn, damit es bei jeder Grösse passt). Ragt er hinaus (kleiner Bildschirm), schieben
+   --dx/--dy ihn zurück, der Pfeil bleibt an der Stelle (CSS). Gemessen wird nur, wenn sich die Stelle ändert */
+let tourPos='';
+function placeTour(s){
+ const a=TOUR_TIP[s.id](),k=a.side+a.x+','+a.y+','+canvas.clientWidth;if(k===tourPos&&tourBox.classList.contains('on'))return;tourPos=k;
+ const st=tourBox.style;tourBox.dataset.side=a.side;st.left=a.x/W*100+'%';st.top=a.y/H*100+'%';st.setProperty('--dx','0px');st.setProperty('--dy','0px');
+ if(a.side==='c')return;
+ const b=tourBox.getBoundingClientRect(),l=canvas.getBoundingClientRect(),e=TOUR_EDGE,
+  fit=(lo,hi,min,max)=>lo<min?min-lo:hi>max?max-hi:0;
+ if(a.side==='t')st.setProperty('--dx',fit(b.left,b.right,l.left+e,l.right-e)+'px');
+ else st.setProperty('--dy',fit(b.top,b.bottom,l.top+e,l.bottom-e)+'px');
+}
+function hideTour(){tourBox.classList.remove('on');tour.shown=false}
+function endTour(){tour.on=false;hideTour()}
+/* jeden Schritt (im Spiel-Takt, also nur, solange die Bahn zu sehen ist) */
+function moveTour(){
+ const s=tour.on&&tour.steps[tour.i];if(!s)return;
+ const d=TOUR_STEPS[s.id];tour.t++;
+ if(d.done()){
+  if(d.end)d.end();
+  saveTour(HGTour.mark(tour.seen,s.id));
+  if(d.star)hideOverlays();
+  Object.assign(tour,{i:tour.i+1,t:0,throws,ans:null});hideTour();
+  if(tour.i>=tour.steps.length)endTour();
+  return;
+ }
+ if(d.star&&tour.shown)return; /* der Stern bleibt, bis er fertig ist */
+ const r=d.ready();
+ if(r&&!tour.shown)showTour(s);else if(!r&&tour.shown)hideTour();
+ else if(r&&s.id==='wurf')placeTour(s); /* folgt der verschobenen Kugel */
+}
+/* Knöpfe auf dem Zettel: Antwort auf die Frage (hallo). Den Zielwasser-Hinweis schliesst ein Tipp auf die Bahn (pointerdown) */
+tourBtns.forEach(x=>x.addEventListener('click',()=>{tour.ans=x.dataset.ans}));
+/* Start, sobald die Bahn zu sehen ist und ihr Licht angesprungen ist (site.js nimmt dann lane-off weg) */
+if(tourBox&&'IntersectionObserver' in window){
+ const root=document.documentElement,lit=()=>!root.classList.contains('lane-off');
+ const io=new IntersectionObserver(es=>{
+  if(!es.some(x=>x.isIntersecting))return;
+  io.disconnect();
+  if(lit()){setTimeout(startTour,TOUR_DELAY_MS);return}
+  const mo=new MutationObserver(()=>{if(lit()){mo.disconnect();setTimeout(startTour,TOUR_DELAY_MS)}});
+  mo.observe(root,{attributes:true,attributeFilter:['class']});
+ },{threshold:.6});
+ io.observe(canvas);
 }
 
 canvas.addEventListener('pointerdown',e=>{
  /* Kugel holen und auf der Bahn verschieben geht schon, während der Pinsetter noch arbeitet;
     werfen erst, wenn alles bereit ist. Nach dem letzten Wurf nicht: erst kommt die Endwertung */
  const p=toLane(e),busy=state!==READY,hintOpen=hintTimer>0;
+ /* Zielwasser-Hinweis: Tipp auf den Zettel oder daneben schliesst ihn (Tipp auf die Harasse: trinken). Solange er steht,
+    meint ein Tipp ihn, nicht die Bahn: dann kein Hinweis zur fehlenden Kugel */
+ const beerTip=tourAt('bier')&&tour.shown;
+ if(beerTip&&!onBeer(p)&&tourLong())tour.ans='weg';
  if(busy&&(gameOver||!inRack(p)&&!onBall(p)&&!onBeer(p)))return;
  e.preventDefault();
  if(!busy&&gameOver){restart();return}
@@ -963,7 +1146,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(inRack(p)){grabbed={x:p.x,y:p.y,sx:p.x,sy:p.y,moved:false};return}
  /* noch keine Kugel auf der Bahn: Spruch als Hinweis. Stand er noch, hat der Klick ihn nur geschlossen */
  if(!ballPlaced()){
-  if(!hintOpen)hint('Kugel',say('keinekugel')||'Zuerst die Kugel aus dem Rücklauf rechts holen.');
+  if(!hintOpen&&!tourAt('kugel')&&!beerTip)hint('Kugel',say('keinekugel')||'Zuerst die Kugel aus dem Rücklauf rechts holen.');
   return;
  }
  if(onBall(p)){

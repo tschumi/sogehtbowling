@@ -85,6 +85,9 @@
    else{const [ti,left]=BSP[key]||['5 von 10',5];tile(grid,label,el=>C.bubble(el,ti,txt.replace('{rest}',R.ZAHL[left]),{pop:true}))}
   }
  }
+ /* nach dem Übungswurf der Einführung */
+ const LOS=(content.einfuehrung||{}).los;
+ if(Array.isArray(LOS))tile(section('einfuehrung.los','Stern nach dem Übungswurf'),'los · '+LOS[1],el=>C.title(el,'los',LOS[0],LOS[1]));
  /* Abschluss-Stern: je Bewertungsstufe mit der höchsten Punktzahl der Stufe (breiteste Zahl) */
  const W=content.endwertung||[];
  if(W.length){

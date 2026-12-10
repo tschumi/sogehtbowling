@@ -13,7 +13,7 @@ Website des Fun-Bowlingteams **Hoppi Galoppi Solutions** (sogehtbowling.ch) mit 
 
 | Datei | Inhalt |
 |---|---|
-| `index.html` | Seitengerüst, lädt die Skripte in dieser Reihenfolge (alle `defer`): `site.js`, `rules.js`, `comics.js`, `share.js`, `physics.js`, `game.js` |
+| `index.html` | Seitengerüst, lädt die Skripte in dieser Reihenfolge (alle `defer`): `site.js`, `rules.js`, `comics.js`, `share.js`, `physics.js`, `tour.js`, `game.js` |
 | `content.json` | Alle redaktionellen Inhalte (Team, Turnier, Geschichte, Sprüche, Endwertung, Rekord- und Teilen-Texte) |
 | `css/styles.css` | Gestaltung, Layout, Animationen |
 | `js/site.js` | Lädt `content.json` (als `window.HG_CONTENT`), Countdown, Intro, Navigation, Burger-Menü |
@@ -21,11 +21,12 @@ Website des Fun-Bowlingteams **Hoppi Galoppi Solutions** (sogehtbowling.ch) mit 
 | `js/comics.js` | `HGComics`: Comic-Einblendungen (Strike, Spare, Sprechblase, Abschluss- und Rekord-Stern) |
 | `js/share.js` | `HGShare`: Bild zum Teilen am Spielende (Tafel, Bahn mit Stern, Adresse). Bettet die Schriften ins Stern-SVG ein |
 | `js/physics.js` | `HGPhysics`: Kugel, Pins, Zusammenstösse und der Block `TUNING`. Ohne DOM, in Node testbar |
-| `js/game.js` | Ablauf eines Wurfs, Pinsetter, Kugelrücklauf, Bahnlogo, Zeichnen auf dem Canvas, Eingabe, Spielanleitung (Info-Knopf) |
+| `js/tour.js` | `HGTour`: Einführung beim ersten Wurf, welche Schritte jemand noch sehen soll (gespeichert unter `hg-einfuehrung`). Ohne DOM, in Node testbar |
+| `js/game.js` | Ablauf eines Wurfs, Pinsetter, Kugelrücklauf, Bahnlogo, Zeichnen auf dem Canvas, Eingabe, Einführung beim ersten Wurf, Spielanleitung (Info-Knopf) |
 | `tests/` | `node --test`-Tests und `vorschau.html` (Vorschau aller Sprüche) |
 | `assets/og.png` | Vorschaubild beim Teilen (1200 × 630), eingebunden über die `og:`-Angaben in `index.html`. Bei neuem Bild `?v=` hochzählen |
 
-`rules.js`, `comics.js` und `physics.js` sind UMD-Module: im Browser globale Objekte, in Node per `require`.
+`rules.js`, `comics.js`, `physics.js` und `tour.js` sind UMD-Module: im Browser globale Objekte, in Node per `require`.
 
 `game.js` ist in Abschnitte mit `/* ========== … ========== */` gegliedert: Einstellungen, Spielzustand, Partikel, Einblendungen, Pinsetter, Ablauf, Spielende (Bestmarke, Teilen), Zeichnen (inkl. Bahnlogo), Kugelrücklauf, Hauptschleife, Eingabe, Start.
 
@@ -35,6 +36,7 @@ Website des Fun-Bowlingteams **Hoppi Galoppi Solutions** (sogehtbowling.ch) mit 
 - **Kugelrücklauf** (Objekt `ret`, Phasen `rack → out → under → roll → rack`, beim Hinlegen `pick` (gezogen) bzw. `drop` (angeklickt: fällt, hüpft, rollt; Einstellungen `DROP…`) `→ held`): Die Kugel kommt erst zurück, wenn der Pinsetter die Pins absetzt (Auftrag `returnBall` in `planReset`). `READY` gibt es erst, wenn sie zurück ist (in der Mulde oder schon geholt). Holen und Verschieben geht schon, während der Pinsetter noch arbeitet, werfen erst in `READY`.
 - Der Spieler holt die Kugel selbst aus dem Rücklauf (Klick = Mitte, Ziehen = eigene Position) und kann sie auf der Bahn seitlich verschieben. Der Startpunkt geht als `sx` an `lane.launch(tx, v, sx)`.
 - **Zielwasser** (Objekt `beer` in `game.js`, Einstellungen `CRATE…` und `BEER_…`): Harasse mit sechs Flaschen links neben der Bahn, in eigener Projektion leicht von oben (`bproj`, Flaschen als Drehkörper aus Ringen). Klick nimmt die angeklickte volle Flasche heraus (`pickBottle`: Treffer auf ihrer Achse, vorderste zuerst, sonst die nächstgelegene), sie wird getrunken und leer zurückgestellt; danach gesperrt bis zum nächsten Wurf. Die Harasse wird vorgezeichnet (`beer.img`) und nur beim Herausnehmen und Zurückstellen neu erzeugt. Jedes Bier ist eine Wette (`HGPhysics.drinkBeer`, Zufall über `rand`): ruhigere oder zittrigere Hand, die Chancen sinken mit dem Pegel; `soberUp` bei jedem Wurf ohne Bier. Ab `beerSafe` schwankt der Zielpfeil (`beerSway`, `sway`), die Bahn bleibt ruhig; dazu ein Doppelbild der Pins (`drawGhostPins`, `BEER_GHOST`, nur Grafik). Werte `beer…` in `TUNING`. `physics.test.js` prüft, dass im Schnitt ein Bier hilft und drei am Stück schaden.
+- **Einführung** (Abschnitt in `game.js`, Objekt `tour`, Einstellungen `TOUR_…`): Zuerst die Frage `hallo` (nur bei ganz neuen Besuchern, Knöpfe „Kurze Einführung starten“ bzw. „Nein danke …“; Nein oder Werfen ohne Antwort: `HGTour.skip`, nur noch der Bier-Hinweis), dann `kugel`, `wurf` (Übungswurf, `practice` erst nach „ja“), `los` (Comic-Stern statt Zettel, direkt nach dem Übungswurf, eingefügt von `HGTour.plan`). Danach `bier`: kein Teil der Einführung, sondern Hinweis im ersten Spiel ab Frame `BEER_TIP_FRAME` (Tipp auf die Bahn schliesst ihn, `tour.ans='weg'` im pointerdown; die Harasse ist immer frei). Jeder Schritt in `TOUR_STEPS` mit `ready` (Zettel und Ring bzw. Wisch-Geste zeigen) und `done` (erledigt, auch wenn es schon vorher geschah), geprüft in `moveTour` im Spiel-Takt. Zettel `#tour` in `index.html` (`role="status"`, Pfeil auf die Stelle aus `TOUR_TIP`, `side:'c'` = mittig ohne Pfeil; ragt ein Zettel auf kleinen Bildschirmen hinaus, schiebt `placeTour` ihn per `--dx`/`--dy` zurück (Abstand `TOUR_EDGE`), der Pfeil bleibt an der Stelle; Schrift der Zettel in `cqw` der Bahn (`.lw` ist Container); Knöpfe pro Schritt in `btn`, Antwort in `tour.ans`; nach der Frage kein Überspringen mehr, nur der Bier-Hinweis lässt sich wegtippen), Ring, Pfeil und Geste in `drawTour`. Start erst, wenn die Bahn zu sehen und `lane-off` weg ist (Licht an). Übungswurf: `practice` (gesetzt nach „ja“ auf die Frage, bzw. in `startTour` bei angebrochener Einführung); `scoreThrow` zeigt dann keinen Spruch, trägt nichts ein und stellt ein frisches Rack auf (`next='uebung'`). Die Wisch-Geste beginnt vor der Foul-Linie (`TOUR_SWIPE.y`), dahinter würde man die Kugel anfassen. Welche Schritte noch fehlen und „Neu:“ entscheidet `HGTour.plan` in `tour.js`. Neuen Schritt: in `STEPS` hinten anhängen, in `TOUR_STEPS`, `TOUR_TIP` (und evtl. `TOUR_MARK` bzw. `TOUR_ARROW`) ergänzen, Text in `content.json` unter `einfuehrung`.
 - **Bahnlogo:** Einstellungen im Block `LANE_LOGO` in `game.js` (Lage, Grösse, Deckkraft, Brauntöne, mit oder ohne Raute bzw. Kugel und Pins). Es wird aus `assets/logo.svg` erzeugt und blendet dafür die SVG-Gruppen `#Claim`, `#Frame` (Raute), `#Pins`, `#Ball`, `#Shadow` und `#Fairy-dust` per CSS aus bzw. ein. Diese IDs im SVG nicht umbenennen. Das Logo wird mit Versionsnummer geladen (`assets/logo.svg?v=2` in `index.html`, `?v=2&bahn` in `game.js`), weil der Server keine Cache-Angaben sendet: bei Änderungen am SVG überall hochzählen. Das Bahnlogo braucht eine eigene Adresse, sonst hört das Logo oben auf der Seite in Safari auf dem iPhone auf zu funkeln.
 
 ## Befehle
@@ -44,7 +46,7 @@ python3 -m http.server 8000   # lokal ansehen: http://localhost:8000 (fetch brau
 node --test                   # alle Tests (Node ab 18, keine Pakete)
 ```
 
-- Die Spielanleitung öffnet sich beim ersten Besuch einmal von selbst. Zum erneuten Testen den Eintrag `hg-anleitung` im `localStorage` löschen oder ein privates Fenster nutzen.
+- Beim ersten Besuch führt die Einführung durch den ersten Wurf (die Anleitung öffnet sich nicht mehr von selbst). Zum erneuten Testen den Eintrag `hg-einfuehrung` im `localStorage` löschen oder ein privates Fenster nutzen. Mit `hg-anleitung` oder `hg-bestmarke` gilt man als früherer Spieler und sieht nur neue Schritte.
 - Die persönliche Bestmarke steht im `localStorage` unter `hg-bestmarke`. Rekord-Stern testen: Wert tief setzen (z.B. `localStorage.setItem('hg-bestmarke','1')`) und ein Spiel fertig spielen.
 - Abkürzung ans Spielende (nur lokal: `localhost`, `0.0.0.0`, `[::]`, `*.local`, eigenes Netz): `http://localhost:8000/?ende` (Zufallsspiel), `?ende=rekord`, `?ende=300`. Zeigt Abschluss-Stern und Teilen-Knopf. Die Bestmarke bleibt unberührt.
 - `tests/layout.test.js` braucht Chrome (Pfad über `CHROME_PATH`), sonst wird er übersprungen.

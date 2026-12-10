@@ -25,6 +25,9 @@ const KINDS={
   stars:5,scale:94,word:'#ffe04a',titleSize:60,text:{CX:200,CY:152,RX:136,RY:96,max:28,min:19}},
  spare:{ring:[172,120,30,.88,.92,.99,1.05],fill:'#ffd23f',dot:'#ff9a2e',lines:14,lineW:2.4,lineFill:null,
   stars:0,scale:90,word:'#ff7a1a',titleSize:60,text:{CX:200,CY:150,RX:142,RY:98,max:28,min:19}},
+ /* nach dem Übungswurf der Einführung: „Los geht's!“ (langer Titel, darum kleiner) */
+ los:{ring:[172,120,30,.88,.92,.99,1.05],fill:'#f7f2e6',dot:'#ffb36b',lines:14,lineW:3,lineFill:'#ff7a1a',
+  stars:4,scale:90,word:'#ff7a1a',titleSize:44,text:{CX:200,CY:150,RX:142,RY:98,max:28,min:19}},
  /* Abschluss: Punktzahl als Titel, oben fest platziert, der Text darunter im Band */
  end:{ring:[186,146,22,.87,.91,1,1.09],fill:'#f7f2e6',dot:'#ffb36b',lines:22,lineW:3.2,lineFill:'#ff7a1a',
   stars:7,scale:96,word:'#ff7a1a',titleSize:78,text:{CX:200,CY:160,RX:150,RY:100,max:28,min:19,band:[136,258]}},
@@ -67,7 +70,7 @@ function mount(el,viewBox,cls,css,content){
 }
 
 /* ---------- Stern (Strike, Spare, Abschluss) ----------
-   kind: 'spare' | 'strike' | 'end' | 'rekord' (Abschluss-Stern mit Punktzahl als Titel), word: grosser Titel, txt: Spruch */
+   kind: 'spare' | 'strike' | 'los' (nach dem Übungswurf) | 'end' | 'rekord' (Abschluss-Stern mit Punktzahl als Titel), word: grosser Titel, txt: Spruch */
 function title(el,kind,word,txt){
  const K=KINDS[kind]||KINDS.strike,spare=kind==='spare',end=!!K.text.band;
  const cx=200,cy=150,id='t'+(++uid);
