@@ -293,6 +293,9 @@ function pickBottle(p){
    der Spruch verrät, wie es ausgegangen ist. Schon getrunken oder Harasse leer: nur ein Spruch */
 function drink(p){
  if(beer.act)return;
+ /* eine offene Sprechblase schliessen (wie ein Tipp auf die Bahn), sonst verdeckt sie den Bier-Spruch, und wenn ihre Zeit
+    abläuft, nimmt dismiss den Spruch gleich mit */
+ dismiss();
  if(beer.locked){hint('Langsam!',say('bierleer')||'Das nächste Bier gibt es nach dem nächsten Wurf.');return}
  const i=pickBottle(p);
  if(i<0){hint('Harasse leer',say('harasseleer')||'Mehr Bier gibt es im nächsten Spiel.');return}
