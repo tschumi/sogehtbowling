@@ -458,15 +458,16 @@ const XS=x=>MID+(x-MID)*TUNING.pinSpacing/26;
 let laneLogo=null; // {img, x, y, w, h} in Bahn-Koordinaten
 (function loadLaneLogo(){
  const BIG=1600;
- /* SVG mit zusätzlichem CSS in eine grosse Canvas zeichnen */
+ /* SVG mit zusätzlichem CSS in eine grosse Canvas zeichnen. Seitenverhältnis aus dem viewBox und feste Masse ins SVG:
+    Das SVG hat width/height 100 %, dafür nimmt jeder Browser eine andere Ersatzgrösse (Safari verzerrt dann das Logo) */
  const render=(svg,css)=>new Promise((ok,fail)=>{
+  const vb=(svg.match(/viewBox="([^"]+)"/)||[])[1],[,,vw,vh]=(vb||'0 0 1 1').split(/[\s,]+/).map(Number);
+  const c=document.createElement('canvas');c.width=BIG;c.height=Math.round(BIG*vh/vw);
+  const sized=svg.replace(/<svg\b[^>]*>/,t=>t.replace(/\swidth="[^"]*"/,'').replace(/\sheight="[^"]*"/,'').replace('<svg','<svg width="'+c.width+'" height="'+c.height+'"'));
   const img=new Image();
-  img.onload=()=>{
-   const c=document.createElement('canvas');c.width=BIG;c.height=Math.round(BIG*img.height/img.width);
-   c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c);
-  };
+  img.onload=()=>{c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);ok(c)};
   img.onerror=fail;
-  img.src=URL.createObjectURL(new Blob([svg.replace('<style>','<style>'+css)],{type:'image/svg+xml'}));
+  img.src=URL.createObjectURL(new Blob([sized.replace('<style>','<style>'+css)],{type:'image/svg+xml'}));
  });
  /* Rechteck um alle sichtbaren Pixel */
  const bounds=c=>{
