@@ -84,7 +84,7 @@ h1.logo img{display:block;width:100%;height:auto;filter:drop-shadow(0 10px 30px 
 .fr.cur{background:rgba(255,122,26,.14)}.fr.cur .n{color:var(--acc);font-weight:700}
 canvas{display:block;width:100%;height:auto;border-radius:8px;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
 .pw{position:relative;width:64.44%;margin:12px auto 0}.pw .lbl{position:absolute;right:100%;top:0;margin-right:8px;line-height:24px;font-size:.75rem;color:var(--dim);white-space:nowrap}.pw .bar{position:relative;height:24px;border-radius:999px;background:#232a4d}.pw .bar i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:var(--acc)}.pw .bar b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:.75rem;font-weight:700;color:var(--cream);text-shadow:0 1px 2px #000a;font-variant-numeric:tabular-nums}
-.lw{position:relative}
+.lw{position:relative;container-type:inline-size}
 .pow{position:absolute;inset:0;overflow:hidden;pointer-events:none;border-radius:inherit}
 .pow svg{position:absolute;width:var(--w,44%);height:auto;overflow:visible;transform:translate(-50%,-50%) rotate(var(--r,0deg));opacity:0;animation:powin .5s ease-out forwards;filter:drop-shadow(0 4px 0 rgba(0,0,0,.35))}
 .pow svg.soft{animation:softin .6s ease-out forwards}
@@ -104,7 +104,8 @@ canvas{display:block;width:100%;height:auto;border-radius:8px;cursor:crosshair;t
 @keyframes powout{from{opacity:1;transform:translate(-50%,-50%) rotate(var(--r)) scale(1)}to{opacity:0;transform:translate(-50%,-52%) rotate(var(--r)) scale(.97)}}
 .lw.shake{animation:shk .22s linear}
 @keyframes shk{0%,100%{transform:none}20%{transform:translate(-5px,3px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-3px,-2px)}80%{transform:translate(3px,2px)}}
-.toast{position:absolute;left:50%;top:50%;width:64%;transform:translate(-50%,-50%) scale(.8);text-align:center;background:rgba(11,14,28,.9);border:2px solid var(--acc);border-radius:14px;padding:12px 14px;pointer-events:none;opacity:0;transition:opacity .25s,transform .25s;color:var(--cream)}.toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}.toast b{display:block;font:400 1.5rem/1.1 "Bowlby One","Arial Black",sans-serif;color:var(--acc)}.toast span{display:block;font-size:.9rem;margin-top:6px}
+.toast{position:absolute;left:50%;top:50%;width:64%;transform:translate(-50%,-50%) scale(.8);text-align:center;background:rgba(11,14,28,.9);border:2px solid var(--acc);border-radius:14px;padding:clamp(8px,3.5cqw,12px) clamp(8px,3.5cqw,14px);pointer-events:none;opacity:0;transition:opacity .25s,transform .25s;color:var(--cream)}.toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}/* Schrift nach Bahnbreite (.lw ist Container), Texte mit Silbentrennung (lang="de") */
+.toast b{display:block;font:400 clamp(1rem,6.8cqw,1.5rem)/1.1 "Bowlby One","Arial Black",sans-serif;color:var(--acc)}.toast span{display:block;font-size:clamp(.75rem,4cqw,.9rem);margin-top:6px;-webkit-hyphens:auto;hyphens:auto}
 .lw>.share{position:absolute;left:50%;top:79%;transform:translateX(-50%);z-index:4;padding:8px 22px;font-size:.95rem;border:2px solid #14100a;box-shadow:0 3px 0 #14100a;animation:sharein .4s ease-out .7s both}.lw>.share[hidden]{display:none}.lw>.share:active{transform:translate(-50%,2px);box-shadow:0 1px 0 #14100a}
 @keyframes sharein{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translateX(-50%)}}
 button{font:700 1rem "Space Grotesk",sans-serif;background:var(--acc);color:#1b1206;border:0;border-radius:999px;padding:10px 22px;cursor:pointer}
